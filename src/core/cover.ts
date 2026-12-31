@@ -47,5 +47,12 @@ export function checkMemory(estimate: number, limit = DEFAULT_MAX_MEMORY): void 
   }
 }
 
+/** 写真によらず決まって起きることの説明。画面では、写真に固有の注意と分けて扱う */
+export const ROUTINE_NOTICES = {
+  progressive: 'プログレッシブ形式の JPEG は、ベースライン形式で書き出します。画質は変わりません',
+  expanded: 'グレースケールやパレットの PNG は、RGB に展開して書き出します。見た目は同じで、ファイルは大きくなります',
+  reencoded: '撮影情報、色の設定、来歴情報、HDR 情報は消えます',
+}
+
 export const PROVENANCE_REJECTED =
   '来歴情報(C2PA)付きの写真です。埋め込むと来歴を証明できなくなります。捨ててよければ --discard-provenance を使ってください'

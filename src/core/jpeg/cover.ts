@@ -2,6 +2,7 @@ import {
   checkMemory,
   FORMAT_JPEG,
   PROVENANCE_REJECTED,
+  ROUTINE_NOTICES,
   type Cover,
   type CoverOptions,
   type Elements,
@@ -71,7 +72,7 @@ export function openJpegCover(bytes: Uint8Array, options: CoverOptions = {}): Co
   const notices: string[] = []
   const segments = selectSegments(image, options, notices)
   checkEncodable(image)
-  if (image.progressive) notices.push('プログレッシブ形式の JPEG は、ベースライン形式で書き出します。画質は変わりません')
+  if (image.progressive) notices.push(ROUTINE_NOTICES.progressive)
 
   const blocks = activeBlocks(image)
   const parity = readParity(blocks)

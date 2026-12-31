@@ -1,6 +1,6 @@
 import { equal } from './bytes.ts'
 import { packContainer, type Content } from './container.ts'
-import { MAX_INPUT_BYTES, type Cover, type CoverOptions, type Elements } from './cover.ts'
+import { MAX_INPUT_BYTES, ROUTINE_NOTICES, type Cover, type CoverOptions, type Elements } from './cover.ts'
 import { randomBytes, SALT_BYTES, secretStream, type Passphrase } from './crypto.ts'
 import { StegoError } from './errors.ts'
 import { embedElements, extractElements, maxStored, usedBits } from './file-mode.ts'
@@ -135,7 +135,7 @@ export async function embed(image: Uint8Array, content: Content, options: EmbedO
     notices.push('線画はわずかな変化も目立ちます。ファイルモードには写真のほうが向いています')
   }
   if (usedBits(stored) > cover.bitNotice) {
-    notices.push('埋め込む量が多く、画質の変化やサイズの増加に気づかれるかもしれません')
+    notices.push('埋め込む量が多いので、画質が少し変わり、ファイルも大きくなります')
   }
   return { image: output, notices, stored, capacity: limit, recommended: recommendedFor(cover, limit) }
 }
@@ -275,7 +275,7 @@ async function writeSns(
     const simulation = await simulate(image, embedded, codec, isLast ? undefined : isRequired)
     if (simulation === null) continue
 
-    const notices = ['撮影情報、色の設定、来歴情報、HDR 情報は消えます']
+    const notices = [ROUTINE_NOTICES.reencoded]
     if (simulation[0].result?.recovered === false) {
       notices.push('再圧縮だけで取り出せなくなります。もっと大きい写真を使うか、中身を減らしてください')
     } else if (!robust && simulation.some(({ result }) => result?.recovered === false)) {
@@ -303,7 +303,7 @@ export async function embedSns(image: Uint8Array, content: Content, options: Sns
   const frame = await buildFrame(grid, size, packed, options.passphrase, randomBytes(SALT_BYTES))
   const output = await writeSns(pixels, grid, () => frame, options)
   await verify(output.image, content, { passphrase: options.passphrase, codec: options.codec })
-  if (stored > limits.recommended) output.notices.push('埋め込む量が多く、色の変化に気づかれるかもしれません')
+  if (stored > limits.recommended) output.notices.push('埋め込む量が多いので、色が少し変わります')
   return { ...output, stored, ...limits }
 }
 

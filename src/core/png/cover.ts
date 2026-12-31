@@ -2,6 +2,7 @@ import {
   checkMemory,
   FORMAT_PNG,
   PROVENANCE_REJECTED,
+  ROUTINE_NOTICES,
   type Cover,
   type CoverOptions,
   type Elements,
@@ -201,7 +202,7 @@ function selectChunks(
 
   const expanded = !isPlain(file)
   const isGray = file.encoding.color === 0 || file.encoding.color === 4
-  if (expanded) notices.push('グレースケールやパレットの PNG は、RGB に展開して書き出します。見た目は同じで、ファイルは大きくなります')
+  if (expanded) notices.push(ROUTINE_NOTICES.expanded)
   const removed = new Set<string>()
   const keep = (chunk: PngChunk): boolean => {
     if (provenance.has(chunk)) return false

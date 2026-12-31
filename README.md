@@ -95,6 +95,7 @@ npm test
 npm run typecheck
 ```
 
+- **GUI**: React と shadcn/ui で作っています。部品を追加するには `npx shadcn@latest add <部品名>` を使います。`<style>` を差し込む部品は CSP に触れて動かないため、追加したらブラウザ試験を実行してください。
 - **Python による照合**: リポジトリ直下に `.venv` を作り、`tools/requirements.txt` を入れます。`.venv` がなければ該当する試験は省かれます。
 
   ```powershell

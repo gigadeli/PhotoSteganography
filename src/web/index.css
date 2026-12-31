@@ -1,0 +1,108 @@
+@import 'tailwindcss';
+
+/* 白い部屋に置いた 2 枚のガラス板。面は無色に透け、厚みの断面だけが緑に見える */
+:root {
+  --background: #ffffff;
+  --table: #dcf2e8;
+  --foreground: #16302a;
+  --pane: rgb(255 255 255 / 0.38);
+  /* 文字を読む板は、写真の板より少しだけ白くする */
+  --sheet: rgb(255 255 255 / 0.6);
+  --field: rgb(255 255 255 / 0.9);
+  --primary: #0a7a55;
+  --primary-deep: #075c40;
+  --primary-foreground: #ffffff;
+  --muted-foreground: #45645b;
+  --accent: #d3eee0;
+  --accent-foreground: #075c40;
+  --destructive: #b3261e;
+  --border: rgb(10 122 85 / 0.2);
+  --input: rgb(10 122 85 / 0.5);
+  --ring: #0a7a55;
+  --rim: rgb(43 148 112 / 0.35);
+  --radius: 0.25rem;
+  --form-width: 27rem;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --pane: #f8fcfa;
+    --sheet: #ffffff;
+    --field: #ffffff;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+  --text-sm--line-height: 1.6;
+  --text-base--line-height: 1.6;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-field: var(--field);
+  --color-primary: var(--primary);
+  --color-primary-deep: var(--primary-deep);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--accent);
+  --color-secondary-foreground: var(--accent-foreground);
+  --color-muted: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-lg: var(--radius);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-base text-foreground;
+    line-height: 1.6;
+  }
+
+  /* 壁と卓の境。狭い画面でも、最初から板の奥に見える高さにする */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(var(--background) 26%, var(--table) 26%);
+  }
+
+  button:not(:disabled),
+  label:not(:has(:disabled)) {
+    cursor: pointer;
+  }
+
+  /* Edge が付ける表示ボタンは「文字を表示」と重なるので消す */
+  ::-ms-reveal {
+    display: none;
+  }
+}
+
+/*
+ * ガラスの板。面は透け、下と右に厚みの断面が見える。
+ * 内側の 2 本の線は、磨いた縁に入る光と、その内側の暗い筋。
+ */
+@utility plate {
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.9),
+    inset 0 0 0 2px var(--rim),
+    0.5px 1px 0 #d8f2e6,
+    1px 2px 0 #a9dcc6,
+    1.5px 3px 0 #93d2b8,
+    2px 4px 0 #7dc7a9,
+    2.5px 5px 0 #68bb9a,
+    3px 6px 0 #53ae8a,
+    3.5px 7px 0 #3f9f7a,
+    4px 8px 0 #1d7d5d,
+    14px 22px 18px -12px rgb(10 122 85 / 0.3);
+}

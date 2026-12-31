@@ -14,7 +14,8 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": { "@/*": ["./src/web/*"] }
   },
-  "include": ["src", "test", "tools", "*.config.ts"]
+  "include": ["src/core", "src/cli", "test", "tools", "*.config.ts"]
 }

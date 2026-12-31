@@ -1,3 +1,6 @@
+import path from 'node:path'
+import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
 /** 通信をブラウザに禁じさせる(設計書 G4)。開発サーバーは更新の通知に通信を使うので、ビルド時だけ入れる */
@@ -30,5 +33,6 @@ export default defineConfig({
   base: './',
   build: { outDir: '../../dist/web', emptyOutDir: true, target: 'es2023', modulePreload: { polyfill: false } },
   worker: { format: 'es' },
-  plugins: [forbidNetwork],
+  plugins: [react(), tailwindcss(), forbidNetwork],
+  resolve: { alias: { '@': path.join(import.meta.dirname, 'src/web') } },
 })
