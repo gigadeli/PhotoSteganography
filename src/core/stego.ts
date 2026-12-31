@@ -1,6 +1,6 @@
 import { equal } from './bytes.ts'
 import { packContainer, type Content } from './container.ts'
-import { MAX_INPUT_BYTES, ROUTINE_NOTICES, type Cover, type CoverOptions, type Elements } from './cover.ts'
+import { MAX_INPUT_BYTES, ROUTINE_NOTICES, type Cover, type CoverOptions, type Readable } from './cover.ts'
 import { randomBytes, SALT_BYTES, secretStream, type Passphrase } from './crypto.ts'
 import { StegoError } from './errors.ts'
 import { embedElements, extractElements, maxStored, usedBits } from './file-mode.ts'
@@ -8,11 +8,13 @@ import { checkBeforeDecoding, detectFormat, type ImageFormat } from './image-inf
 import { classify, measureTraits, type ImageKind } from './image-kind.ts'
 import { isJpeg } from './jpeg/codec.ts'
 import { openJpegCover, readJpegElements } from './jpeg/cover.ts'
+import { embedOverride, extractOverride, overrideCapacity } from './override.ts'
 import { isPng } from './png/codec.ts'
 import { openPngCover, readPngElements } from './png/cover.ts'
 import { buildFrame, FRAME_OVERHEAD, frameSizes } from './sns/frame.ts'
 import type { Grid } from './sns/grid.ts'
 import type { ImageCodec, RgbaImage, Transform } from './sns/image.ts'
+import { addHeadroom, COARSE, demodulateOverride, embedOverrideFrame, FINE, measureOverride, overrideGrid, overrideSizes, type Density } from './sns/override.ts'
 import { measure, probeFrame, readProbe, simulate, TRANSFORMS, type Measurement, type SimulationRow } from './sns/simulate.ts'
 import {
   demodulate,
@@ -35,8 +37,8 @@ export type { ImageCodec, RgbaImage } from './sns/image.ts'
 export type { StcRunner } from './stc.ts'
 export type { SimulationRow } from './sns/simulate.ts'
 
-/** コンテナの管理情報: 個数 2 B、名前長 2 B、名前 1 B 以上、サイズ 4 B */
-const MIN_CONTAINER = 9
+/** 最も短いコンテナ。文章であることを示す 2 B と、本文 1 B */
+const MIN_CONTAINER = 3
 
 /** これを超えると、投稿時の制限に触れうる(§9.1) */
 const POST_SIZE_NOTICE = 2_000_000
@@ -59,7 +61,12 @@ function doesNotFit(stored: number, limit: number): StegoError {
 
 // ---- ファイルモード ----
 
-export interface EmbedOptions extends CoverOptions {
+export interface FileOptions extends CoverOptions {
+  /** 画質と引き換えに、入る量を増やす */
+  override?: boolean
+}
+
+export interface EmbedOptions extends FileOptions {
   passphrase: Passphrase
   maxUnpacked?: number
   /** STC の計算を並列に行う場合に渡す */
@@ -84,8 +91,12 @@ export interface CapacityResult {
   capacity: number
   /** これを超えると、変更が目立ちやすくなる注意を表示するバイト数 */
   recommended: number
+  /** オーバーライドを使った場合の上限。通常より少なければ、通常と同じ */
+  overrideCapacity: number
   notices: string[]
 }
+
+const OVERRIDE_NOTICE = 'オーバーライドで埋め込んだので、画質が下がっています'
 
 function unknownFormat(): StegoError {
   return new StegoError('unsupported', '対応していない画像形式です(ファイルモードは PNG と JPEG のみ)')
@@ -98,7 +109,7 @@ function openCover(input: Uint8Array, options: CoverOptions): Cover {
   throw unknownFormat()
 }
 
-function readElements(input: Uint8Array): Elements {
+function readElements(input: Uint8Array): Readable {
   const image = checkInput(input)
   if (isPng(image)) return readPngElements(image)
   if (isJpeg(image)) return readJpegElements(image)
@@ -106,11 +117,24 @@ function readElements(input: Uint8Array): Elements {
 }
 
 /** 画像に入る量を調べる。実際に入るかは `storedSize(content) <= capacity` で判断できる */
-export function capacity(image: Uint8Array, options: CoverOptions = {}): CapacityResult {
+export function capacity(image: Uint8Array, options: FileOptions = {}): CapacityResult {
   const cover = openCover(image, options)
-  const largest = maxStored(cover)
-  const limit = largest < MIN_CONTAINER ? 0 : largest
-  return { capacity: limit, recommended: recommendedFor(cover, limit), notices: cover.notices }
+  const { normal, extended } = fileLimits(cover)
+  const usable = (limit: number) => (limit < MIN_CONTAINER ? 0 : limit)
+  const limit = usable(options.override ? extended : normal)
+  return {
+    capacity: limit,
+    // オーバーライドは画質を諦めて使うものなので、目立ちにくい目安はない
+    recommended: options.override ? limit : recommendedFor(cover, limit),
+    overrideCapacity: usable(extended),
+    notices: cover.notices,
+  }
+}
+
+/** 通常の上限と、オーバーライドを使った場合の上限。低画質の JPEG では、通常の方法のほうが多く入ることがある */
+function fileLimits(cover: Cover): { normal: number; extended: number } {
+  const normal = maxStored(cover)
+  return { normal, extended: Math.max(normal, overrideCapacity(cover.raw)) }
 }
 
 function recommendedFor(cover: Cover, limit: number): number {
@@ -121,11 +145,18 @@ export async function embed(image: Uint8Array, content: Content, options: EmbedO
   const packed = packContainer(content, options.maxUnpacked)
   const stored = packed.stored.length
   const cover = openCover(image, options)
-  const limit = maxStored(cover)
+  const { normal, extended } = fileLimits(cover)
+  const limit = options.override ? extended : normal
   if (limit < MIN_CONTAINER) throw new StegoError('capacity', '画像が小さすぎるか平坦すぎて、データを入れられません')
   if (stored > limit) throw doesNotFit(stored, limit)
 
   const salt = randomBytes(SALT_BYTES)
+  // オーバーライドの方法では入りきらず、通常の方法なら入ることもある
+  if (options.override && stored <= overrideCapacity(cover.raw)) {
+    const output = await cover.writeRaw(async (raw) => void (await embedOverride(raw, packed, options.passphrase, salt)))
+    await verify(output, content, { passphrase: options.passphrase, maxUnpacked: options.maxUnpacked })
+    return { image: output, notices: [...cover.notices, OVERRIDE_NOTICE], stored, capacity: limit, recommended: limit }
+  }
   const change = await embedElements(cover, cover.costs(), packed, options.passphrase, salt, options.stc)
   const output = cover.write(change, secretStream())
   await verify(output, content, { passphrase: options.passphrase, maxUnpacked: options.maxUnpacked })
@@ -169,13 +200,25 @@ export async function extract(image: Uint8Array, options: ExtractOptions): Promi
   const { passphrase, maxUnpacked, codec } = options
   let failure: StegoError
   try {
-    return await extractElements(readElements(image), passphrase, maxUnpacked)
+    const elements = readElements(image)
+    try {
+      return await extractElements(elements, passphrase, maxUnpacked)
+    } catch (error) {
+      if (!(error instanceof StegoError) || error.code !== 'no-data') throw error
+    }
+    return await extractOverride(elements.raw, passphrase, maxUnpacked)
   } catch (error) {
     if (!(error instanceof StegoError) || codec === undefined) throw error
     failure = error
   }
   try {
-    return await openCandidates(demodulate(await decodeForReading(image, codec)), passphrase, maxUnpacked)
+    const pixels = await decodeForReading(image, codec)
+    // オーバーライドは同期列の有無ですぐに見分けられるので、先に調べる
+    const candidates = function* () {
+      yield* demodulateOverride(pixels)
+      yield* demodulate(pixels)
+    }
+    return await openCandidates(candidates(), passphrase, maxUnpacked)
   } catch (error) {
     // 上限エラーは「データなし」で隠さない
     if (error instanceof StegoError && error.code === 'no-data' && failure.code === 'limit') throw failure
@@ -218,6 +261,8 @@ export interface SnsImageOptions {
   codec: ImageCodec
   /** 色の変化が増えても、復元しやすさを優先する */
   robust?: boolean
+  /** 画質と引き換えに、入る量を増やす */
+  override?: boolean
   /** 長辺をこの長さまで縮小する */
   maxEdge?: number
   /** 透過画像に合成する背景色 */
@@ -239,47 +284,75 @@ interface SnsOutput {
 
 export type SnsEmbedResult = EmbedResult & SnsOutput
 
-async function openSnsImage(input: Uint8Array, options: SnsImageOptions): Promise<{ pixels: RgbaImage; grid: Grid; sizes: number[] }> {
-  let pixels = flatten(await decodePixels(input, ['PNG', 'JPEG'], options.codec), options.background)
-  if (options.maxEdge !== undefined) pixels = limitEdge(pixels, options.maxEdge)
+async function openSnsImage(input: Uint8Array, options: SnsImageOptions): Promise<RgbaImage> {
+  const pixels = flatten(await decodePixels(input, ['PNG', 'JPEG'], options.codec), options.background)
+  return options.maxEdge === undefined ? pixels : limitEdge(pixels, options.maxEdge)
+}
+
+/** 通常の埋め込みに使える格子とフレームの長さ。使えない画像では null */
+function naturalSpace(pixels: RgbaImage) {
   const grid = snsGrid(pixels)
   const sizes = grid === null ? [] : frameSizes(grid)
-  if (grid === null || sizes.length === 0) {
-    throw new StegoError('capacity', `画像が小さすぎるか細長すぎます(長辺が ${MIN_EDGE}px 以上必要)`)
+  return grid === null || sizes.length === 0 ? null : { grid, sizes, ...snsLimits(grid, sizes) }
+}
+
+/** オーバーライドに使える格子とフレームの長さ。使えない画像では null */
+function overrideSpace(pixels: RgbaImage, robust = false) {
+  for (const density of robust ? [COARSE] : [FINE, COARSE]) {
+    const grid = overrideGrid(pixels, density)
+    const sizes = grid === null ? [] : overrideSizes(grid)
+    if (grid !== null && sizes.length > 0) return { density, grid, sizes, capacity: sizes.at(-1)! - FRAME_OVERHEAD }
   }
-  return { pixels, grid, sizes }
+  return null
 }
 
-/** 強さの段階の選び方。`steps` を弱いほうから試し、`isRequired` の変換すべてに耐えたところで止める */
-interface Policy {
+function tooSmall(): StegoError {
+  return new StegoError('capacity', `画像が小さすぎるか細長すぎます(長辺が ${MIN_EDGE}px 以上必要)`)
+}
+
+const sizeFor = (sizes: number[], stored: number) => sizes.find((size) => stored <= size - FRAME_OVERHEAD)
+
+/** 埋め込み方。`steps` を弱いほうから試し、必要な変換すべてに耐えたところで止める */
+interface Method {
   steps: number[]
-  isRequired: (transform: Transform) => boolean
+  /** 強さの全段階。何段階目を使ったかを報告するのに使う */
+  levels: number[]
+  embed(step: number): RgbaImage
+  measure(image: RgbaImage, step: number): Measurement
 }
 
-const NATURAL: Policy = { steps: STEPS.slice(0, 2), isRequired: ({ maxEdge = Infinity }) => maxEdge >= 1080 }
-const ROBUST: Policy = { steps: STEPS.slice(1), isRequired: () => true }
+function naturalMethod(pixels: RgbaImage, grid: Grid, frameFor: (step: number) => Uint8Array, robust = false): Method {
+  const embedded = (step: number) => ({ grid, step, frame: frameFor(step) })
+  return {
+    steps: robust ? STEPS.slice(1) : STEPS.slice(0, 2),
+    levels: STEPS,
+    embed: (step) => embedFrame(pixels, embedded(step)),
+    measure: (image, step) => measure(image, embedded(step)),
+  }
+}
 
-/** 画像の変化をできるだけ抑えながら、縮小と再圧縮に耐える強さでフレームを埋め込み、JPEG にする */
+/** 必ず耐えるようにする変換。`robust` でなければ、小さな縮小は含めない */
+const requiredFor = (robust: boolean) => ({ maxEdge = Infinity }: Transform) => robust || maxEdge >= 1080
+
+/** 画像の変化をできるだけ抑えながら、縮小と再圧縮に耐える強さで埋め込み、JPEG にする */
 async function writeSns(
-  pixels: RgbaImage,
-  grid: Grid,
-  frameFor: (step: number) => Uint8Array,
+  { steps, levels, ...method }: Method,
   { codec, robust = false }: SnsImageOptions,
+  weakNotice = '小さく縮小されると取り出せません。避けたいときは --robust を使ってください',
 ): Promise<SnsOutput> {
-  const { steps, isRequired } = robust ? ROBUST : NATURAL
+  const isRequired = requiredFor(robust)
   for (const step of steps) {
-    const embedded = { grid, step, frame: frameFor(step) }
-    const image = await codec.encodeJpeg(embedFrame(pixels, embedded))
-    if (!measure(await codec.decode(image), embedded).recovered) continue
+    const image = await codec.encodeJpeg(method.embed(step))
+    if (!method.measure(await codec.decode(image), step).recovered) continue
     const isLast = step === steps.at(-1)
-    const simulation = await simulate(image, embedded, codec, isLast ? undefined : isRequired)
+    const simulation = await simulate(image, (posted) => method.measure(posted, step), codec, isLast ? undefined : isRequired)
     if (simulation === null) continue
 
     const notices = [ROUTINE_NOTICES.reencoded]
     if (simulation[0].result?.recovered === false) {
       notices.push('再圧縮だけで取り出せなくなります。もっと大きい写真を使うか、中身を減らしてください')
     } else if (!robust && simulation.some(({ result }) => result?.recovered === false)) {
-      notices.push('小さく縮小されると取り出せません。避けたいときは --robust を使ってください')
+      notices.push(weakNotice)
     }
     if (TRANSFORMS.some(({ transform }, i) => simulation[i].result === null && isRequired(transform))) {
       notices.push('この環境では試せない変換がありました')
@@ -287,7 +360,7 @@ async function writeSns(
     if (image.length > POST_SIZE_NOTICE) {
       notices.push('2 MB を超えています。投稿できないときは --max-edge で小さくしてください')
     }
-    return { image, notices, strength: STEPS.indexOf(step) + 1, simulation }
+    return { image, notices, strength: levels.indexOf(step) + 1, simulation }
   }
   throw new StegoError('capacity', 'この写真には埋め込めません。中身を減らすか、別の写真を使ってください')
 }
@@ -296,15 +369,48 @@ async function writeSns(
 export async function embedSns(image: Uint8Array, content: Content, options: SnsEmbedOptions): Promise<SnsEmbedResult> {
   const packed = packContainer(content)
   const stored = packed.stored.length
-  const { pixels, grid, sizes } = await openSnsImage(image, options)
-  const limits = snsLimits(grid, sizes)
-  const size = sizes.find((candidate) => stored <= candidate - FRAME_OVERHEAD)
-  if (size === undefined) throw doesNotFit(stored, limits.capacity)
+  const pixels = await openSnsImage(image, options)
+  const natural = naturalSpace(pixels)
+  const extended = options.override ? overrideSpace(pixels, options.robust) : null
+  const limit = Math.max(natural?.capacity ?? 0, extended?.capacity ?? 0)
+  if (limit === 0) throw tooSmall()
+
+  const overrideSize = extended === null ? undefined : sizeFor(extended.sizes, stored)
+  if (extended !== null && overrideSize !== undefined) {
+    const { density, grid } = extended
+    const frame = await buildFrame(grid, overrideSize, packed, options.passphrase, randomBytes(SALT_BYTES))
+    // `--robust` にすると入る量が減るので、今の内容が入るときだけ勧める
+    const robustLimit = Math.max(natural?.capacity ?? 0, overrideSpace(pixels, true)?.capacity ?? 0)
+    const reduced = `避けたいときは、中身を圧縮後で ${robustLimit.toLocaleString('en-US')} バイトまでに減らして --robust を使ってください`
+    const weakNotice = stored <= robustLimit ? undefined : `小さく縮小されると取り出せません${robustLimit > 0 ? `。${reduced}` : ''}`
+    const output = await writeSns(overrideMethod(pixels, density, grid, frame), options, weakNotice)
+    await verify(output.image, content, { passphrase: options.passphrase, codec: options.codec })
+    output.notices.push(OVERRIDE_NOTICE)
+    return { ...output, stored, capacity: limit, recommended: limit }
+  }
+
+  const size = natural === null ? undefined : sizeFor(natural.sizes, stored)
+  if (natural === null || size === undefined) throw doesNotFit(stored, limit)
+  const { grid, recommended } = natural
   const frame = await buildFrame(grid, size, packed, options.passphrase, randomBytes(SALT_BYTES))
-  const output = await writeSns(pixels, grid, () => frame, options)
+  const output = await writeSns(naturalMethod(pixels, grid, () => frame, options.robust), options)
   await verify(output.image, content, { passphrase: options.passphrase, codec: options.codec })
-  if (stored > limits.recommended) output.notices.push('埋め込む量が多いので、色が少し変わります')
-  return { ...output, stored, ...limits }
+  if (stored > recommended) output.notices.push('埋め込む量が多いので、色が少し変わります')
+  return { ...output, stored, capacity: limit, recommended }
+}
+
+/** 白や黒の画素がこの割合を超えたら、明るさの両端を空ける。動かせない画素が多いと、読み違いが増えるため */
+const CLIPPED_LIMIT = 0.05
+const HEADROOM = 20
+
+function overrideMethod(image: RgbaImage, density: Density, grid: Grid, frame: Uint8Array): Method {
+  const pixels = measureTraits(image).clipped >= CLIPPED_LIMIT ? addHeadroom(image, HEADROOM) : image
+  return {
+    steps: density.steps,
+    levels: density.steps,
+    embed: (step) => embedOverrideFrame(pixels, { density, grid, step, frame }),
+    measure: (posted, step) => measureOverride(posted, { density, grid, step, frame }),
+  }
 }
 
 export interface SnsCapacity {
@@ -312,18 +418,25 @@ export interface SnsCapacity {
   capacity: number
   /** これを超えると、色の変化が目立ちやすくなる注意を表示するバイト数 */
   recommended: number
+  /** オーバーライドを使った場合の上限。通常より少なければ、通常と同じ */
+  overrideCapacity: number
 }
 
 /** 変化の量は、ブロックあたりの符号のビット数で決まる。8 ビットまでを目立ちにくい目安とする */
-function snsLimits({ columns, rows }: Grid, sizes: number[]): SnsCapacity {
+function snsLimits({ columns, rows }: Grid, sizes: number[]): { capacity: number; recommended: number } {
   const natural = sizes.filter((size) => size * 16 <= columns * rows * 8)
   const container = (size: number | undefined) => (size === undefined ? 0 : size - FRAME_OVERHEAD)
   return { capacity: container(sizes.at(-1)), recommended: container(natural.at(-1)) }
 }
 
 export async function capacitySns(image: Uint8Array, options: SnsImageOptions): Promise<SnsCapacity> {
-  const { grid, sizes } = await openSnsImage(image, options)
-  return snsLimits(grid, sizes)
+  const pixels = await openSnsImage(image, options)
+  const natural = naturalSpace(pixels)
+  const extended = Math.max(natural?.capacity ?? 0, overrideSpace(pixels, options.robust)?.capacity ?? 0)
+  if (options.override && extended > 0) return { capacity: extended, recommended: extended, overrideCapacity: extended }
+  if (extended === 0) throw tooSmall()
+  // 細長い画像では、オーバーライドだけが使えることがある
+  return { capacity: natural?.capacity ?? 0, recommended: natural?.recommended ?? 0, overrideCapacity: extended }
 }
 
 /** 試験画像に入れるフレームの長さ。短文を入れた場合に近い */
@@ -331,9 +444,11 @@ const PROBE_SIZE = 192
 
 /** 投稿先で復元できるかを調べる試験画像を作る */
 export async function makeProbe(image: Uint8Array, options: SnsImageOptions): Promise<SnsOutput> {
-  const { pixels, grid, sizes } = await openSnsImage(image, options)
-  const size = Math.min(PROBE_SIZE, sizes.at(-1)!)
-  return writeSns(pixels, grid, (step) => probeFrame(grid, size, step), options)
+  const pixels = await openSnsImage(image, options)
+  const natural = naturalSpace(pixels)
+  if (natural === null) throw tooSmall()
+  const size = Math.min(PROBE_SIZE, natural.sizes.at(-1)!)
+  return writeSns(naturalMethod(pixels, natural.grid, (step) => probeFrame(natural.grid, size, step), options.robust), options)
 }
 
 export interface ProbeReport extends Measurement {

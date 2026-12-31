@@ -21,6 +21,8 @@ export interface SnsArgs {
   robust: boolean
   maxEdge: number | undefined
   background: [number, number, number] | undefined
+  /** 画質と引き換えに、入る量を大きく増やす。probe make では常に false */
+  override: boolean
 }
 
 export interface KindArgs {
@@ -80,6 +82,7 @@ const OUTPUT_OPTIONS = { output: { type: 'string', short: 'o' } } as const
 const PASS_OPTIONS = { 'pass-file': text, 'no-passphrase': flag }
 const COVER_OPTIONS = { 'strip-extras': flag, 'strip-metadata': flag, 'discard-provenance': flag }
 const SNS_OPTIONS = { robust: flag, 'max-edge': text, background: text }
+const OVERRIDE_OPTIONS = { override: flag }
 const KIND_OPTIONS = { kind: text }
 const CONTENT_OPTIONS = { text }
 
@@ -160,6 +163,7 @@ function snsArgs(values: Values): SnsArgs {
     robust: values.robust === true,
     maxEdge: edge === undefined ? undefined : Number(edge),
     background: rgb === undefined ? undefined : [rgb >> 16, (rgb >> 8) & 255, rgb & 255],
+    override: values.override === true,
   }
 }
 
@@ -185,6 +189,7 @@ function parseEmbed(args: string[]): CliArgs {
     ...PASS_OPTIONS,
     ...COVER_OPTIONS,
     ...SNS_OPTIONS,
+    ...OVERRIDE_OPTIONS,
     ...KIND_OPTIONS,
     ...CONTENT_OPTIONS,
     mode: text,
@@ -222,7 +227,13 @@ function parseExtract(args: string[]): CliArgs {
 }
 
 function parseCapacity(args: string[]): CliArgs {
-  const parsed = parse(args, { ...COVER_OPTIONS, ...SNS_OPTIONS, ...KIND_OPTIONS, ...CONTENT_OPTIONS })
+  const parsed = parse(args, {
+    ...COVER_OPTIONS,
+    ...SNS_OPTIONS,
+    ...OVERRIDE_OPTIONS,
+    ...KIND_OPTIONS,
+    ...CONTENT_OPTIONS,
+  })
   if (parsed === null) return { command: 'help' }
   const { values, positionals } = parsed
   return {

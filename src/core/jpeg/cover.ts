@@ -5,7 +5,7 @@ import {
   ROUTINE_NOTICES,
   type Cover,
   type CoverOptions,
-  type Elements,
+  type Readable,
 } from '../cover.ts'
 import type { Stream } from '../crypto.ts'
 import { ascii, concat, join, view } from '../bytes.ts'
@@ -13,6 +13,7 @@ import { StegoError } from '../errors.ts'
 import { colorExif, decodeXmp, exifNotices, MAX_XMP_BYTES, xmpHasProvenance } from '../exif.ts'
 import { decodeJpeg, type JpegComponent, type JpegImage, type JpegSegment } from './codec.ts'
 import { checkElementCount } from '../layout.ts'
+import type { RawElements } from '../override.ts'
 import { uerdScale } from './cost-uerd.ts'
 import { checkEncodable, encodeJpeg, hasSignature } from './encode.ts'
 
@@ -57,14 +58,62 @@ function readParity(blocks: ActiveBlocks[]): Uint8Array {
   return parity
 }
 
+/**
+ * オーバーライドの対象は、実ブロックすべての AC 係数。
+ * ゼロだけのブロックも使うので、埋め込みで対象が変わることはない。
+ */
+function rawCoefficients(components: JpegComponent[]): RawElements {
+  const starts = [0]
+  const scales = new Map<number, number>()
+  for (const { columns, rows, quant } of components) {
+    starts.push(starts.at(-1)! + columns * rows * PER_BLOCK)
+    for (let k = 1; k < 64; k++) scales.set(quant[k], (scales.get(quant[k]) ?? 0) + columns * rows)
+  }
+  /** 直前に調べた要素の、成分、ジグザグ順、係数配列での位置 */
+  let component = components[0]
+  let k = 1
+  let at = 0
+  const locate = (element: number) => {
+    let c = 0
+    while (element >= starts[c + 1]) c++
+    component = components[c]
+    const inside = element - starts[c]
+    const block = Math.floor(inside / PER_BLOCK)
+    k = inside - block * PER_BLOCK + 1
+    const y = Math.floor(block / component.columns)
+    at = (y * component.stride + block - y * component.columns) * 64 + k
+  }
+  return {
+    format: FORMAT_JPEG,
+    count: starts.at(-1)!,
+    // ベースラインで書ける範囲
+    min: -1023,
+    max: 1023,
+    read(element) {
+      locate(element)
+      return component.coefficients[at]
+    },
+    write(element, value) {
+      locate(element)
+      component.coefficients[at] = value
+    },
+    scale(element) {
+      locate(element)
+      return component.quant[k]
+    },
+    scales,
+  }
+}
+
 /** 係数 2 B に、偶奇、置換、抽出の作業領域を加えた、係数 1 個あたりの見積もり */
 const READ_BYTES = 12
 /** 上に加えて、コスト、変更の列、変更後の係数。自己検証の間も元の画像を持ち続ける */
 const EMBED_BYTES = 28
 
-export function readJpegElements(bytes: Uint8Array, maxMemory?: number): Elements {
+export function readJpegElements(bytes: Uint8Array, maxMemory?: number): Readable {
   const image = decodeJpeg(bytes, (count) => checkMemory(count * READ_BYTES, maxMemory))
-  return { format: FORMAT_JPEG, width: image.width, height: image.height, parity: readParity(activeBlocks(image)) }
+  const { width, height, components } = image
+  return { format: FORMAT_JPEG, width, height, parity: readParity(activeBlocks(image)), raw: rawCoefficients(components) }
 }
 
 export function openJpegCover(bytes: Uint8Array, options: CoverOptions = {}): Cover {
@@ -86,6 +135,7 @@ export function openJpegCover(bytes: Uint8Array, options: CoverOptions = {}): Co
     width: image.width,
     height: image.height,
     parity,
+    raw: rawCoefficients(image.components),
     bitLimit: Math.floor(0.4 * nonZero),
     bitNotice: Math.floor(0.2 * nonZero),
     notices,
@@ -113,6 +163,11 @@ export function openJpegCover(bytes: Uint8Array, options: CoverOptions = {}): Co
         }
         return { ...component, coefficients }
       })
+      return encodeJpeg({ ...image, components }, segments)
+    },
+    async writeRaw(fill) {
+      const components = image.components.map((component) => ({ ...component, coefficients: component.coefficients.slice() }))
+      await fill(rawCoefficients(components))
       return encodeJpeg({ ...image, components }, segments)
     },
   }

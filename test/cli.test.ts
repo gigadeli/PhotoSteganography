@@ -455,4 +455,42 @@ describe('CLI', () => {
     expect(ng.code).toBe(1)
     expect(ng.stdout).toContain('入りません')
   })
+
+  it('--override で入る量が増え、取り出しは指定なしでできる', async () => {
+    const image = await saveImage()
+    const normal = await runCli(['capacity', image])
+    const overridden = await runCli(['capacity', image, '--override'])
+    expect(normal.code, normal.stderr).toBe(0)
+    expect(overridden.code, overridden.stderr).toBe(0)
+    const maxBytes = (stdout: string) => {
+      const match = /ファイルモード: 最大 ([\d,]+) バイト/.exec(stdout)
+      return Number(match?.[1].replaceAll(',', ''))
+    }
+    expect(maxBytes(overridden.stdout)).toBeGreaterThan(maxBytes(normal.stdout) * 5)
+    expect(overridden.stdout).not.toContain('目立ちにくい目安')
+
+    const data = randomData(20_000, 7)
+    const big = path.join(tmp, 'big.bin')
+    await writeFile(big, data)
+    const out = path.join(tmp, 'out.png')
+    const embedded = await runCli([
+      'embed',
+      image,
+      big,
+      '-o',
+      out,
+      '--mode',
+      'file',
+      '--override',
+      '--no-passphrase',
+    ])
+    expect(embedded.code, embedded.stderr).toBe(0)
+    const dest = path.join(tmp, 'dest')
+    const extracted = await runCli(['extract', out, '-d', dest, '--no-passphrase'])
+    expect(extracted.code, extracted.stderr).toBe(0)
+    expect(await readFile(path.join(dest, 'big.bin'))).toEqual(Buffer.from(data))
+
+    const probe = await runCli(['probe', 'make', image, '-o', path.join(tmp, 'probe.jpg'), '--override'])
+    expect(probe.code).toBe(2)
+  })
 })

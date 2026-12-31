@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import operator
 import os
 import sys
@@ -54,6 +55,8 @@ FORMAT_PNG = 1
 FORMAT_JPEG = 2
 
 MIN_ELEMENTS = 4_096
+# §16.1: 最初の 384 要素のほかに、本文の要素が要る
+OVERRIDE_MIN_ELEMENTS = 385
 MAX_ELEMENTS = 75_000_000
 
 SALT_ELEMENTS = 1_024
@@ -738,7 +741,7 @@ def _validate_png_file(path: str) -> tuple[int, int, int]:
                     )
                 channels = 3 if color_type == 2 else 4
                 max_elements = width * height * 3
-                if max_elements < MIN_ELEMENTS or (
+                if max_elements < OVERRIDE_MIN_ELEMENTS or (
                     color_type == 2 and max_elements > MAX_ELEMENTS
                 ):
                     raise ResourceLimitError("element count is out of range")
@@ -952,6 +955,277 @@ def load_parity(path: str) -> tuple[np.ndarray, int, int, int]:
     if magic[:2] == b"\xff\xd8":
         return load_jpeg_parity(path)
     raise FormatError("unsupported image format (PNG or JPEG required)")
+
+
+# ---------------------------------------------------------------------------
+# §16.1 オーバーライド (ファイルモード)
+# ---------------------------------------------------------------------------
+
+OVERRIDE_DOMAIN = b"PhotoSteganography/v1/override"
+OVERRIDE_ALLOWED_W = (2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64)
+
+
+def _load_png_override_elements(path: str) -> tuple[np.ndarray, None, int, int, int]:
+    """PNG のサンプル値そのもの (§5.1 と同じ列挙順) を返す。"""
+    width, height, color_type = _validate_png_file(path)
+    expected_mode = "RGB" if color_type == 2 else "RGBA"
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(path) as im:
+                if im.format != "PNG":
+                    raise FormatError("unsupported image format (PNG required)")
+                if im.mode != expected_mode:
+                    raise FormatError("unsupported PNG mode")
+                if im.size != (width, height):
+                    raise FormatError("PNG size mismatch")
+                im.load()
+                arr = np.asarray(im, dtype=np.uint8)
+    except (FormatError, ResourceLimitError):
+        raise
+    except Image.DecompressionBombError:
+        raise ResourceLimitError("image dimensions exceed limit") from None
+    except Exception:
+        raise FormatError("failed to decode PNG") from None
+
+    if color_type == 2:
+        if arr.shape != (height, width, 3):
+            raise FormatError("unexpected PNG pixel layout")
+        elements = arr.reshape(-1)
+    else:
+        if arr.shape != (height, width, 4):
+            raise FormatError("unexpected PNG pixel layout")
+        mask = arr[:, :, 3] != 0
+        elements = arr[:, :, :3][mask].reshape(-1)
+
+    n = int(elements.size)
+    if n < OVERRIDE_MIN_ELEMENTS or n > MAX_ELEMENTS:
+        raise ResourceLimitError(
+            f"element count {n} is outside {OVERRIDE_MIN_ELEMENTS}..{MAX_ELEMENTS}"
+        )
+    values = np.ascontiguousarray(elements, dtype=np.int32)
+    return values, None, FORMAT_PNG, width, height
+
+
+def _load_jpeg_override_elements(path: str) -> tuple[np.ndarray, np.ndarray, int, int, int]:
+    """JPEG の実ブロックすべての AC 係数と量子化幅を §5.2 の順で返す。"""
+    _check_input_file_size(path)
+    try:
+        image = jpeglib.read_dct(path)
+        width = int(image.width)
+        height = int(image.height)
+        num_components = int(image.num_components)
+        color_space = image.jpeg_color_space
+    except Exception:
+        raise FormatError("failed to decode JPEG coefficients") from None
+
+    if width <= 0 or height <= 0:
+        raise FormatError("invalid JPEG dimensions")
+    color_space_value = int(color_space)
+    if color_space_value == int(jpeglib.JCS_GRAYSCALE):
+        if num_components != 1:
+            raise FormatError("unsupported JPEG component layout")
+        planes = [image.Y]
+    elif color_space_value == int(jpeglib.JCS_YCbCr):
+        if num_components != 3:
+            raise FormatError("unsupported JPEG component layout")
+        planes = [image.Y, image.Cb, image.Cr]
+    else:
+        raise FormatError("unsupported JPEG color space (need grayscale or YCbCr)")
+
+    value_parts: list[np.ndarray] = []
+    q_parts: list[np.ndarray] = []
+    try:
+        for index, plane in enumerate(planes):
+            arr = np.asarray(plane)
+            if arr.ndim != 4 or arr.shape[2:] != (8, 8):
+                raise FormatError("unexpected JPEG coefficient layout")
+            rows, columns = int(arr.shape[0]), int(arr.shape[1])
+            if rows == 0 or columns == 0:
+                continue
+            ac = arr.reshape(rows * columns, 64)[:, _JPEG_ZIGZAG_AC]
+            ac = np.ascontiguousarray(ac, dtype=np.int32)
+            qt = np.asarray(
+                image.get_component_qt(index), dtype=np.int32
+            ).reshape(64)[_JPEG_ZIGZAG_AC]
+            qt = np.ascontiguousarray(qt)
+            q = np.tile(qt, rows * columns)
+            value_parts.append(ac.reshape(-1))
+            q_parts.append(q)
+    except FormatError:
+        raise
+    except Exception:
+        raise FormatError("failed to read JPEG coefficients") from None
+
+    if value_parts:
+        values = np.concatenate(value_parts)
+        quant = np.concatenate(q_parts)
+    else:
+        values = np.empty(0, dtype=np.int32)
+        quant = np.empty(0, dtype=np.int32)
+
+    n = int(values.size)
+    if n < OVERRIDE_MIN_ELEMENTS or n > MAX_ELEMENTS:
+        raise ResourceLimitError(
+            f"element count {n} is outside {OVERRIDE_MIN_ELEMENTS}..{MAX_ELEMENTS}"
+        )
+    return values, quant, FORMAT_JPEG, width, height
+
+
+def _override_order(n: int) -> np.ndarray:
+    """§16.1 の訪れる順序 i -> (i * g) mod n を並べた配列を返す。"""
+    start = max(1, int(math.floor(n * 0.6180339887498949)))
+    g = start
+    while math.gcd(g, n) != 1:
+        g += 1
+    indices = np.arange(n, dtype=np.int64)
+    return (indices * g) % n
+
+
+def _parse_override_header_plaintext(plain: bytes) -> tuple[bool, int, int, int]:
+    if len(plain) != 16:
+        raise _extraction_failed()
+    version = plain[0]
+    flags = plain[1]
+    W = plain[2]
+    reserved0 = plain[3]
+    encrypted_length = int.from_bytes(plain[4:8], "little")
+    unpacked_length = int.from_bytes(plain[8:12], "little")
+    reserved1 = plain[12:16]
+    if version != 1:
+        raise _extraction_failed()
+    if (flags & ~0x01) != 0:
+        raise _extraction_failed()
+    if W not in OVERRIDE_ALLOWED_W:
+        raise _extraction_failed()
+    if reserved0 != 0 or reserved1 != b"\x00\x00\x00\x00":
+        raise _extraction_failed()
+    return bool(flags & 0x01), W, encrypted_length, unpacked_length
+
+
+def extract_override_details(
+    image_path: str, passphrase: str | None
+) -> tuple[list[tuple[str, bytes]], int]:
+    """§16.1 のオーバーライドを抽出し、([(ファイル名, データ)], W) を返す。"""
+    _check_input_file_size(image_path)
+    with open(image_path, "rb") as f:
+        magic = f.read(8)
+    if magic == _PNG_SIGNATURE:
+        values, quant, fmt, width, height = _load_png_override_elements(image_path)
+    elif magic[:2] == b"\xff\xd8":
+        values, quant, fmt, width, height = _load_jpeg_override_elements(image_path)
+    else:
+        raise FormatError("unsupported image format (PNG or JPEG required)")
+
+    n = int(values.shape[0])
+    if n < OVERRIDE_MIN_ELEMENTS or n > MAX_ELEMENTS:
+        raise ResourceLimitError(
+            f"element count {n} is outside {OVERRIDE_MIN_ELEMENTS}..{MAX_ELEMENTS}"
+        )
+
+    order = _override_order(n)
+
+    # 1. 最初の 384 要素: salt[16] || 暗号化ヘッダ[32] を 1 ビットずつ
+    header_elements = values[order[:SALT_BYTES * 8 + HEADER_ENCRYPTED_BYTES * 8]]
+    header_bits = (header_elements & 1).astype(np.uint8)
+    header_bytes = _bits_to_bytes(header_bits)
+    salt = header_bytes[:SALT_BYTES]
+    enc_header = header_bytes[SALT_BYTES:]
+
+    keys = derive_keys(passphrase, salt)
+    P = (
+        OVERRIDE_DOMAIN
+        + bytes((fmt,))
+        + n.to_bytes(4, "little")
+        + salt
+    )
+    try:
+        header_plain = crypto_aead_xchacha20poly1305_ietf_decrypt(
+            enc_header, P, keys["header_nonce"], keys["header_key"]
+        )
+    except CryptoError:
+        raise _extraction_failed() from None
+
+    compressed, W, encrypted_body_len, unpacked_len = (
+        _parse_override_header_plaintext(header_plain)
+    )
+
+    if encrypted_body_len < 16:
+        raise _extraction_failed()
+    if unpacked_len > MAX_UNPACKED_BYTES:
+        raise ResourceLimitError("unpacked length exceeds limit")
+    if not compressed and encrypted_body_len - 16 != unpacked_len:
+        raise _extraction_failed()
+
+    # 2. 続く要素: 各要素の量子化幅 q から b を求め、b ビットずつ本文を読む
+    body_vals = values[order[384:]]
+    if quant is None:
+        q_body = None
+    else:
+        q_body = quant[order[384:]]
+
+    n_body = int(body_vals.shape[0])
+    if q_body is None:
+        b_arr = np.full(n_body, W.bit_length() - 1, dtype=np.uint8)
+    else:
+        b_arr = np.zeros(n_body, dtype=np.uint8)
+        for b in range(1, W.bit_length()):
+            b_arr[q_body <= (W >> b)] = b
+
+    M = encrypted_body_len * 8
+    nz = np.flatnonzero(b_arr)
+    if nz.size == 0:
+        raise _extraction_failed()
+    b_nz = b_arr[nz].astype(np.int64, copy=False)
+    total_bits = int(b_nz.sum())
+    if total_bits < M:
+        raise _extraction_failed()
+
+    offsets = np.cumsum(b_nz) - b_nz
+    vals_nz = body_vals[nz]
+    bits = np.empty(M, dtype=np.uint8)
+    max_b = int(b_nz.max())
+    for k in range(max_b):
+        local = np.flatnonzero(b_nz > k)
+        positions = offsets[local] + k
+        keep = positions < M
+        selected = local[keep]
+        bits[positions[keep]] = (
+            (vals_nz[selected] >> k) & 1
+        ).astype(np.uint8)
+
+    encrypted_body = np.packbits(bits, bitorder="little").tobytes()
+    if len(encrypted_body) != encrypted_body_len:
+        raise _extraction_failed()
+
+    body_aad = P + enc_header
+    try:
+        body_plain = crypto_aead_xchacha20poly1305_ietf_decrypt(
+            encrypted_body, body_aad, keys["body_nonce"], keys["body_key"]
+        )
+    except CryptoError:
+        raise _extraction_failed() from None
+    if len(body_plain) != encrypted_body_len - 16:
+        raise _extraction_failed()
+
+    if compressed:
+        container = _raw_inflate_exact(body_plain, unpacked_len)
+    else:
+        if len(body_plain) != unpacked_len:
+            raise _extraction_failed()
+        container = body_plain
+
+    return _parse_container(container, unpacked_len), W
+
+
+def extract_override(
+    image_path: str, passphrase: str | None
+) -> list[tuple[str, bytes]]:
+    """§16.1 のオーバーライドを抽出し、[(ファイル名, データ)] を返す。"""
+    entries, _ = extract_override_details(image_path, passphrase)
+    return entries
 
 
 # ---------------------------------------------------------------------------

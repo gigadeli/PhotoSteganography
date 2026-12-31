@@ -230,5 +230,69 @@
         }
       ]
     }
+  ],
+  "override": [
+    {
+      "image": "override.png",
+      "passphrase": "上書き",
+      "limit": 32,
+      "files": [
+        {
+          "name": "bulk.bin",
+          "size": 9000,
+          "sha256": "898c79ce66413f736743cb06e38fd5635b3f9aee5fc6754432b0a58417e3180e"
+        },
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    },
+    {
+      "image": "override.jpg",
+      "passphrase": null,
+      "limit": 64,
+      "files": [
+        {
+          "name": "bulk.bin",
+          "size": 9000,
+          "sha256": "898c79ce66413f736743cb06e38fd5635b3f9aee5fc6754432b0a58417e3180e"
+        },
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    },
+    {
+      "image": "override-small.png",
+      "passphrase": null,
+      "limit": 16,
+      "files": [
+        {
+          "name": "a",
+          "size": 60,
+          "sha256": "1d24089d19bf4a23907df0248b6662feaf94e36b5bc5219a9b5b8e2ac36a5d19"
+        }
+      ]
+    },
+    {
+      "image": "override-sns.jpg",
+      "passphrase": "上書き",
+      "files": [
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        },
+        {
+          "name": "b",
+          "size": 500,
+          "sha256": "462eb74c7d15d541f2f5ecb2e94b7dabe61303daa5a09f23b60f0a50abb63cb2"
+        }
+      ]
+    }
   ]
 }

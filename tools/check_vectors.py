@@ -192,6 +192,47 @@ def _check_vector(vector: dict, base_dir: Path, index: int, mismatches: list) ->
             add(f"files[{j}].{key}", expected.get(key), actual[key])
 
 
+def _check_override_vector(
+    vector: dict, base_dir: Path, index: int, mismatches: list
+) -> None:
+    def add(field: str, expected, actual) -> None:
+        if expected != actual:
+            mismatches.append((f"override[{index}].{field}", expected, actual))
+
+    image_path = base_dir / str(vector.get("image", ""))
+    passphrase = vector.get("passphrase")
+    try:
+        entries, W = er.extract_override_details(str(image_path), passphrase)
+    except Exception as exc:
+        add("files", vector.get("files"), f"extract failed: {type(exc).__name__}: {exc}")
+        return
+
+    add("limit", vector.get("limit"), W)
+
+    actual_files = [
+        {
+            "name": name,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        for name, data in entries
+    ]
+    expected_files = vector.get("files")
+    if not isinstance(expected_files, list):
+        add("files", expected_files, actual_files)
+        return
+    if len(expected_files) != len(actual_files):
+        add("files.length", len(expected_files), len(actual_files))
+    for j in range(min(len(expected_files), len(actual_files))):
+        expected = expected_files[j]
+        actual = actual_files[j]
+        if not isinstance(expected, dict):
+            add(f"files[{j}]", expected, actual)
+            continue
+        for key in ("name", "size", "sha256"):
+            add(f"files[{j}].{key}", expected.get(key), actual[key])
+
+
 def main(argv=None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -231,6 +272,19 @@ def main(argv=None) -> int:
             continue
         _check_vector(vector, vectors_path.parent, index, mismatches)
 
+    override_vectors = data.get("override")
+    checked_override = 0
+    if isinstance(override_vectors, list):
+        for index, vector in enumerate(override_vectors):
+            if not isinstance(vector, dict):
+                mismatches.append((f"override[{index}]", "object", vector))
+                continue
+            image_name = Path(str(vector.get("image", ""))).name
+            if image_name not in ("override.png", "override.jpg", "override-small.png"):
+                continue
+            checked_override += 1
+            _check_override_vector(vector, vectors_path.parent, index, mismatches)
+
     if mismatches:
         for field, expected, actual in mismatches:
             print(f"MISMATCH {field}")
@@ -238,7 +292,10 @@ def main(argv=None) -> int:
             print(f"  actual:   {_json_value(actual)}")
         return 1
 
-    print(f"OK: {len(file_vectors)} file vector(s)")
+    print(
+        f"OK: {len(file_vectors)} file vector(s), "
+        f"{checked_override} override vector(s)"
+    )
     return 0
 
 

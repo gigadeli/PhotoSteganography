@@ -60,12 +60,15 @@ embed:
   --text <文章>         ファイルの代わりに文章を入れる(コマンドの履歴に残る)
   -o, --output <出力>   出力画像。既存のファイルは上書きしない
   --mode file|sns       file: ファイルのまま送る。大容量だが、再圧縮や縮小で失われる
-                        sns:  再エンコードするサイトに投稿する。短いテキスト向け(数百バイトまで)。出力は JPEG
+                        sns:  再エンコードするサイトに投稿する。短いテキスト向け(通常は数百バイトまで)。出力は JPEG
                         省略すると尋ねる(対話できない環境ではエラー)
 
 extract:
   文章が入っていれば、標準出力に表示する(ファイルは作らない)
   -d, --dir <フォルダー>  保存先(既定は現在のフォルダー)
+
+ファイルモードと SNS モードに共通するオプション(embed、capacity):
+  --override            画質と引き換えに、入る量を大きく増やす(embed、capacity)
 
 ファイルモード(embed、capacity):
   --strip-extras        副画像や動画など、主画像以外のデータを捨てる
@@ -100,7 +103,7 @@ const KIND_NAMES: Record<ImageKind, string> = {
 }
 
 /** 強さの段階の呼び名 */
-const strengthName = (strength: number) => ['弱い', '中くらい', '強い'][strength - 1]
+const strengthName = (strength: number) => ['弱い', '中くらい', '強い', '最も強い'][strength - 1]
 
 function print(line: string): void {
   process.stdout.write(`${line}\n`)
@@ -151,8 +154,8 @@ async function chooseMode(): Promise<Mode> {
   }
 }
 
-function snsOptions({ robust, maxEdge, background }: SnsArgs): SnsImageOptions {
-  return { codec: sharpCodec, robust, maxEdge, background }
+function snsOptions({ robust, maxEdge, background, override }: SnsArgs): SnsImageOptions {
+  return { codec: sharpCodec, robust, maxEdge, background, override }
 }
 
 function printKind(kind: ImageKind | null, chosen: ImageKind | undefined): void {
@@ -235,7 +238,7 @@ async function runCapacity(args: CapacityArgs): Promise<number> {
     const result = capacity(image, args)
     largest = result.capacity
     print(`ファイルモード: 最大 ${count(result.capacity)} バイト${verdict(result.capacity)}`)
-    print(`  目立ちにくい目安: ${count(result.recommended)} バイト`)
+    if (!args.override) print(`  目立ちにくい目安: ${count(result.recommended)} バイト`)
     for (const line of result.notices) note(`注意: ${line}`)
   } catch (error) {
     if (!(error instanceof StegoError)) throw error
@@ -246,7 +249,7 @@ async function runCapacity(args: CapacityArgs): Promise<number> {
     const limits = await capacitySns(image, snsOptions(args))
     largest = Math.max(largest, limits.capacity)
     print(`SNS モード: 最大 ${count(limits.capacity)} バイト${verdict(limits.capacity)}`)
-    print(`  目立ちにくい目安: ${count(limits.recommended)} バイト`)
+    if (!args.override) print(`  目立ちにくい目安: ${count(limits.recommended)} バイト`)
   } catch (error) {
     if (!(error instanceof StegoError)) throw error
     if (failure !== undefined) throw error

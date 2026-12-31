@@ -37,7 +37,7 @@ function weighted(data: RgbaImage['data'], r: number, g: number, b: number): Flo
 
 /** 青黄の色差 Cb(sRGB の符号値のまま、中心は 0) */
 const blueDifference = (data: RgbaImage['data']) => weighted(data, -0.168736, -0.331264, 0.5)
-const luminance = (data: RgbaImage['data']) => weighted(data, 0.299, 0.587, 0.114)
+export const luminance = (data: RgbaImage['data']) => weighted(data, 0.299, 0.587, 0.114)
 
 /**
  * 明るさ Y と赤の色差 Cr を保ったまま、Cb を 1 増やすときの G と B の増分。
@@ -252,7 +252,7 @@ export function* demodulate(image: RgbaImage): Generator<Embedded> {
 
 /** 候補を順に認証にかけ、最初に成功したものを受理する */
 export async function openCandidates(
-  candidates: Iterable<Embedded>,
+  candidates: Iterable<Pick<Embedded, 'grid' | 'frame'>>,
   passphrase: Passphrase,
   maxUnpacked?: number,
 ): Promise<Content> {

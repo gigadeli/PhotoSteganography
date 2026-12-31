@@ -10,14 +10,14 @@ export interface Grid {
 export const LONG_BLOCKS = 28
 
 /** 画像の縦横比に合う格子。`offset` は抽出側が丸めの違いを試すための短辺の補正 */
-export function gridFor(width: number, height: number, offset = 0): Grid | null {
+export function gridFor(width: number, height: number, offset = 0, longBlocks = LONG_BLOCKS): Grid | null {
   const long = Math.max(width, height)
   const short = Math.min(width, height)
-  const shortBlocks = Math.floor((LONG_BLOCKS * short) / long + 0.5) + offset
+  const shortBlocks = Math.floor((longBlocks * short) / long + 0.5) + offset
   if (shortBlocks < 1) return null
   return width >= height
-    ? { columns: LONG_BLOCKS, rows: shortBlocks }
-    : { columns: shortBlocks, rows: LONG_BLOCKS }
+    ? { columns: longBlocks, rows: shortBlocks }
+    : { columns: shortBlocks, rows: longBlocks }
 }
 
 interface Taps {

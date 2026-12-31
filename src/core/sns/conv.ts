@@ -5,6 +5,7 @@
  * 出力は `parity(register & 0o2335)`、`parity(register & 0o3661)` の順、次の状態は `register >> 1`。
  */
 const STATES = 1024
+const HALF = STATES / 2
 const TAIL = 10
 
 function parity(value: number): number {
@@ -36,24 +37,50 @@ export function convEncode(bits: Uint8Array): Uint8Array {
   return out
 }
 
+/**
+ * 軟値を整数にするときの倍率。整数にすると、分岐のない計算で約 2 倍速くなる。
+ * 軟値は大きくても 3 で、4,107 段を足しても 32 ビットに収まる範囲で、丸めの影響が最も小さくなるようにする
+ */
+const SCALE = 16384
+/** ありえない状態の点数。足し引きを続けても、32 ビットに収まり、正しい経路を上回ることもない */
+const IMPOSSIBLE = -(2 ** 29)
+/** s へ入る、追い出されるビットが 0 の経路の出力 */
+const EVEN = Uint8Array.from({ length: HALF }, (_, s) => OUTPUT[s << 1])
+
 /** 軟値は、正なら符号ビット 0、負なら 1 を支持する */
 export function viterbi(soft: Float64Array, bits: number): Uint8Array {
   const steps = bits + TAIL
-  let metric = new Float64Array(STATES).fill(-Infinity)
-  let next = new Float64Array(STATES)
+  let metric = new Int32Array(STATES).fill(IMPOSSIBLE)
+  let next = new Int32Array(STATES)
+  const gain = new Int32Array(4)
   metric[0] = 0
-  // 状態 s へ入る 2 つの経路は、追い出されるビット(直前の状態の最下位)だけが違う
+  // 状態 s へ入る 2 つの経路は、追い出されるビット(直前の状態の最下位)だけが違う。
+  // 生成多項式の最上位と最下位はどちらも 1 なので、どちらかのビットが反転すると、出力 2 ビットもともに反転する。
+  // これを使い、直前の状態を共有する s と s + HALF を一度に計算する
   const back = new Uint8Array(steps * STATES)
   for (let i = 0; i < steps; i++) {
-    const a = soft[i * 2]
-    const b = soft[i * 2 + 1]
-    const gain = [a + b, a - b, -a + b, -a - b]
-    for (let s = 0; s < STATES; s++) {
-      const register = s << 1
-      const zero = metric[register & (STATES - 1)] + gain[OUTPUT[register]]
-      const one = metric[(register & (STATES - 1)) | 1] + gain[OUTPUT[register | 1]]
-      back[i * STATES + s] = one > zero ? 1 : 0
-      next[s] = one > zero ? one : zero
+    const a = Math.round(soft[i * 2] * SCALE)
+    const b = Math.round(soft[i * 2 + 1] * SCALE)
+    gain[0] = a + b
+    gain[1] = a - b
+    gain[2] = b - a
+    gain[3] = -a - b
+    const row = i * STATES
+    for (let s = 0; s < HALF; s++) {
+      const g = gain[EVEN[s]]
+      const even = metric[s << 1]
+      const odd = metric[(s << 1) | 1]
+      // `excess` が正のときだけ、マスクがすべて 1 になる
+      const low = (even + g) | 0
+      const excess = (odd - g - low) | 0
+      const mask = -excess >> 31
+      next[s] = low + (excess & mask)
+      back[row + s] = -mask
+      const highLow = (even - g) | 0
+      const highExcess = (odd + g - highLow) | 0
+      const highMask = -highExcess >> 31
+      next[s + HALF] = highLow + (highExcess & highMask)
+      back[row + s + HALF] = -highMask
     }
     const swap = metric
     metric = next

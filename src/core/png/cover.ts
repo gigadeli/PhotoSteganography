@@ -5,13 +5,14 @@ import {
   ROUTINE_NOTICES,
   type Cover,
   type CoverOptions,
-  type Elements,
+  type Readable,
 } from '../cover.ts'
 import type { Stream } from '../crypto.ts'
 import { StegoError } from '../errors.ts'
 import { colorExif, decodeXmp, exifNotices, MAX_XMP_BYTES, xmpHasProvenance } from '../exif.ts'
 import { inflateZlib } from '../inflate.ts'
 import { checkElementCount } from '../layout.ts'
+import type { RawElements } from '../override.ts'
 import { hillCost } from './cost-hill.ts'
 import { decodePixels, encodePng, isPlain, parsePng, pixelLength, type PngChunk, type PngFile } from './codec.ts'
 
@@ -44,6 +45,23 @@ function readParity(pixels: Uint8Array, map: SampleMap): Uint8Array {
   if (map === null) for (let i = 0; i < parity.length; i++) parity[i] = pixels[i] & 1
   else for (let i = 0; i < parity.length; i++) parity[i] = pixels[map[i]] & 1
   return parity
+}
+
+function rawSamples(pixels: Uint8Array, map: SampleMap): RawElements {
+  const count = map === null ? pixels.length : map.length
+  const at = (element: number) => (map === null ? element : map[element])
+  return {
+    format: FORMAT_PNG,
+    count,
+    min: 0,
+    max: 255,
+    read: (element) => pixels[at(element)],
+    write(element, value) {
+      pixels[at(element)] = value
+    },
+    scale: () => 1,
+    scales: new Map([[1, count]]),
+  }
 }
 
 /** 画素を展開する前に、寸法だけでわかる上限を調べる */
@@ -118,12 +136,12 @@ function findFlat(pixels: Uint8Array, width: number, height: number, channels: n
   return flat
 }
 
-export function readPngElements(bytes: Uint8Array, maxMemory?: number): Elements {
+export function readPngElements(bytes: Uint8Array, maxMemory?: number): Readable {
   const file = parsePng(bytes)
   checkSize(file, READ_BYTES, maxMemory)
   const pixels = decodePixels(file)
-  const parity = readParity(pixels, mapSamples(pixels, file.channels))
-  return { format: FORMAT_PNG, width: file.width, height: file.height, parity }
+  const map = mapSamples(pixels, file.channels)
+  return { format: FORMAT_PNG, width: file.width, height: file.height, parity: readParity(pixels, map), raw: rawSamples(pixels, map) }
 }
 
 export function openPngCover(bytes: Uint8Array, options: CoverOptions = {}): Cover {
@@ -146,6 +164,7 @@ export function openPngCover(bytes: Uint8Array, options: CoverOptions = {}): Cov
     width,
     height,
     parity,
+    raw: rawSamples(pixels, map),
     bitLimit: Math.floor(0.5 * n),
     // べた塗りの多い画像では、模様のある部分に収まる量を目安にする
     bitNotice: Math.floor(Math.min(0.1 * n, 0.25 * textured)),
@@ -171,6 +190,11 @@ export function openPngCover(bytes: Uint8Array, options: CoverOptions = {}): Cov
         else if (value === 255) output[at] = 254
         else output[at] = value + ((directions.next() & 1) === 0 ? -1 : 1)
       }
+      return encodePng({ width, height, channels, beforeData, afterData, pixels: output })
+    },
+    async writeRaw(fill) {
+      const output = pixels.slice()
+      await fill(rawSamples(output, map))
       return encodePng({ width, height, channels, beforeData, afterData, pixels: output })
     },
   }

@@ -82,8 +82,8 @@ describe('ファイルモード(JPEG)', () => {
     for (let quality = 20; quality <= 90; quality += 2) {
       const image = await sampleJpeg(120, 64, { quality })
       const { capacity: limit } = capacity(image)
-      expect(limit === 0 || limit >= 9).toBe(true)
-      const code = await failure(() => embed(image, [{ name: 'a', data: new Uint8Array(0) }], { passphrase: null }))
+      expect(limit === 0 || limit >= 3).toBe(true)
+      const code = await failure(() => embed(image, 'a', { passphrase: null }))
       expect(code).toBe(limit === 0 ? 'capacity' : undefined)
       seen.add(limit === 0)
     }
@@ -149,7 +149,10 @@ describe('ファイルモード(JPEG)', () => {
     const progressive = await sampleJpeg(161, 119, { progressive: true })
     const cover = openJpegCover(progressive)
     const baseline = cover.write(new Uint8Array(cover.parity.length), new Stream(key))
-    expect(readJpegElements(baseline)).toEqual(readJpegElements(progressive))
+    const [{ raw: after, ...elements }, { raw: before, ...expected }] = [readJpegElements(baseline), readJpegElements(progressive)]
+    expect(elements).toEqual(expected)
+    expect([after.count, after.scales]).toEqual([before.count, before.scales])
+    for (let i = 0; i < before.count; i++) if (after.read(i) !== before.read(i)) throw new Error(`要素 ${i} が違う`)
   })
 })
 

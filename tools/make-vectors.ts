@@ -15,10 +15,12 @@ import { Stream, type Passphrase } from '../src/core/crypto.ts'
 import { embedElements } from '../src/core/file-mode.ts'
 import { openJpegCover } from '../src/core/jpeg/cover.ts'
 import { openPngCover } from '../src/core/png/cover.ts'
+import { embedOverride } from '../src/core/override.ts'
 import { buildFrame } from '../src/core/sns/frame.ts'
+import { COARSE, embedOverrideFrame, overrideGrid } from '../src/core/sns/override.ts'
 import { embedFrame, snsGrid, STEPS } from '../src/core/sns/sns-mode.ts'
 import { randomData, samplePng, scene } from '../test/helpers.ts'
-import { describeFile, describeSns } from '../test/vectors.ts'
+import { describeFile, describeOverride, describeSns } from '../test/vectors.ts'
 
 const folder = path.join(import.meta.dirname, '../test/vectors')
 mkdirSync(folder, { recursive: true })
@@ -78,4 +80,31 @@ for (const [i, { size, step, content }] of snsCases.entries()) {
   sns.push({ image, passphrase, ...(await describeSns(output, passphrase, sharpCodec)) })
 }
 
-writeFileSync(path.join(folder, 'vectors.json'), `${JSON.stringify({ file, sns }, null, 2)}\n`)
+/** 誤差の幅が中くらいになる量を入れる */
+const bulk: StegoFile = { name: 'bulk.bin', data: randomData(9000, 12) }
+const override = []
+for (const [i, [image, source, passphrase, content]] of ([
+  ['override.png', samplePng(96, 64, { channels: 4 }), '上書き', [bulk, memo]],
+  ['override.jpg', await photo(240, 160), null, [bulk, memo]],
+  // 通常の方法には小さすぎる画像
+  ['override-small.png', samplePng(24, 8), null, [{ name: 'a', data: randomData(60, 14) }]],
+] as [string, Uint8Array, Passphrase, Content][]).entries()) {
+  const cover = image.endsWith('.png') ? openPngCover(source) : openJpegCover(source)
+  let limit = 0
+  const output = await cover.writeRaw(async (raw) => {
+    limit = await embedOverride(raw, packContainer(content), passphrase, salt(20 + i))
+  })
+  writeFileSync(path.join(folder, image), output)
+  override.push({ image, passphrase, limit, ...(await describeOverride(output, passphrase, sharpCodec)) })
+}
+{
+  const image = 'override-sns.jpg'
+  const pixels = await sharpCodec.decode(await photo(768, 512))
+  const grid = overrideGrid(pixels, COARSE)!
+  const frame = await buildFrame(grid, 1024, packContainer([memo, { name: 'b', data: randomData(500, 13) }]), '上書き', salt(22))
+  const output = await sharpCodec.encodeJpeg(embedOverrideFrame(pixels, { density: COARSE, grid, step: COARSE.steps[1], frame }))
+  writeFileSync(path.join(folder, image), output)
+  override.push({ image, passphrase: '上書き', ...(await describeOverride(output, '上書き', sharpCodec)) })
+}
+
+writeFileSync(path.join(folder, 'vectors.json'), `${JSON.stringify({ file, sns, override }, null, 2)}\n`)

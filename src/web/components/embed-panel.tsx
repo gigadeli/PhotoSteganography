@@ -20,6 +20,7 @@ import { CancelledError, Client, RequestError } from '../client.ts'
 import type { CapacityReport, EmbedReport, ImageSettings, Mode, Requests } from '../protocol.ts'
 
 const DEFAULT_OPTIONS = {
+  override: false,
   kind: '' as ImageKind | '',
   stripMetadata: false,
   stripExtras: false,
@@ -36,8 +37,8 @@ type Options = typeof DEFAULT_OPTIONS
 /** 選んだ渡し方に関係する設定だけを読む */
 function readSettings(mode: Mode, options: Options): ImageSettings {
   if (mode === 'file') {
-    const { kind, stripExtras, stripMetadata, discardProvenance } = options
-    return { kind: kind || undefined, stripExtras, stripMetadata, discardProvenance }
+    const { override, kind, stripExtras, stripMetadata, discardProvenance } = options
+    return { override, kind: kind || undefined, stripExtras, stripMetadata, discardProvenance }
   }
   const edge = options.maxEdge === '' ? undefined : Number(options.maxEdge)
   if (edge !== undefined && !(Number.isInteger(edge) && edge >= 512 && edge <= 20000)) {
@@ -45,6 +46,7 @@ function readSettings(mode: Mode, options: Options): ImageSettings {
   }
   const color = parseInt(options.background.slice(1), 16)
   return {
+    override: options.override,
     robust: options.robust,
     maxEdge: edge,
     background: options.usesBackground ? [color >> 16, (color >> 8) & 255, color & 255] : undefined,
@@ -137,7 +139,7 @@ export function EmbedPanel() {
       async (request) => {
         const report = await client.request('embed', request)
         const { capacity, recommended, stored, kind } = report
-        setLimits({ capacity, recommended, stored, kind })
+        setLimits((last) => ({ capacity, recommended, overrideCapacity: Math.max(capacity, last?.overrideCapacity ?? 0), stored, kind }))
         setProblem('')
         setResult({ request, report })
       },
@@ -178,7 +180,13 @@ export function EmbedPanel() {
             <Row id="mode-label" label="渡し方">
               <Choices id="mode" labelledBy="mode-label" value={mode} options={{ file: 'ファイルで送る', sns: 'SNS に投稿' }} onChange={editing(setMode)} />
               {mode === 'file' && <Hint>縮小や再圧縮をされると、中身は消えます</Hint>}
-              {mode === 'sns' && <Hint>入るのは短い文章だけです</Hint>}
+              {mode === 'sns' && !options.override && <Hint>入るのは短い文章だけです</Hint>}
+              <div>
+                <Check id="override" checked={options.override} onChange={setOption('override')}>
+                  オーバーライド
+                </Check>
+                {options.override && <p className="pl-6.5 text-sm">画質を落として、入る量を増やします</p>}
+              </div>
             </Row>
 
             <Row id="content-label" label="入れるもの">
@@ -245,6 +253,7 @@ export function EmbedPanel() {
                     {line}
                   </p>
                 ))}
+                {amount?.tooMuch && !options.override && stored! <= limits!.overrideCapacity && <p>「オーバーライド」なら入ります</p>}
               </div>
             </Row>
 
@@ -329,7 +338,7 @@ function SnsOptions({ options, setOption, edgeError }: OptionsProps & { edgeErro
         <Check id="robust" checked={options.robust} onChange={setOption('robust')}>
           小さく縮小されても読めるようにする
         </Check>
-        <p className="pl-6.5">色の変化は少し増えます</p>
+        <p className="pl-6.5">{options.override ? '入る量は減ることがあります' : '色の変化は少し増えます'}</p>
       </div>
       <div className="flex items-center gap-3">
         <Label htmlFor="max-edge" className="shrink-0 font-normal">

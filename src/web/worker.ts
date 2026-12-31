@@ -32,9 +32,9 @@ async function measureCapacity({ image, files, mode, settings }: Requests['capac
   const bytes = await readImage(image)
   const stored = files.length === 0 ? null : storedSize(await readFiles(files))
   if (mode === 'file') {
-    const { capacity: limit, recommended } = capacity(bytes, settings)
+    const { notices: _, ...limits } = capacity(bytes, settings)
     const kind = settings.kind ?? (await identify(bytes, browserCodec))
-    return { capacity: limit, recommended, stored, kind }
+    return { ...limits, stored, kind }
   }
   return { ...(await capacitySns(bytes, { ...settings, codec: browserCodec })), stored, kind: null }
 }

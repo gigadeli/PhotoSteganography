@@ -12,6 +12,7 @@ import type { ImageCodec } from '../src/core/sns/image.ts'
 import { Projection } from '../src/core/sns/projection.ts'
 import { demodulate, openCandidates } from '../src/core/sns/sns-mode.ts'
 import { segments, stcExtract } from '../src/core/stc.ts'
+import { extract } from '../src/core/stego.ts'
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 
@@ -76,4 +77,9 @@ export async function describeSns(image: Uint8Array, passphrase: Passphrase, cod
     code: await sha256(convEncode(toBits(frame))),
     files: await describeFiles(await openCandidates([best], passphrase)),
   }
+}
+
+/** オーバーライドは、取り出した内容だけを比べる */
+export async function describeOverride(image: Uint8Array, passphrase: Passphrase, codec: ImageCodec) {
+  return { files: await describeFiles(await extract(image, { passphrase, codec })) }
 }

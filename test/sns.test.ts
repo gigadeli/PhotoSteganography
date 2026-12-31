@@ -198,12 +198,13 @@ describe('SNS モードの往復', () => {
 
   it('上限ちょうどは入り、1 バイト超えると容量不足になる。フレームは、内容が入る最も短いものを使う', async () => {
     const image = await photo(1600, 1000)
-    expect(await capacitySns(image, { codec })).toEqual({ capacity: 407, recommended: 183 })
+    expect(await capacitySns(image, { codec })).toMatchObject({ capacity: 407, recommended: 183 })
     const exact = (stored: number) => [{ name: 'a', data: randomData(stored - 9) }]
     for (const [stored, size] of [[64 - FRAME_OVERHEAD, 64], [64 - FRAME_OVERHEAD + 1, 80], [183, 224], [407, 448]]) {
       const result = await embedSns(image, exact(stored), { passphrase, codec })
       expect(result.stored).toBe(stored)
-      expect([...demodulate(await codec.decode(result.image))].map((c) => c.frame.length)).toEqual([size])
+      // 16 ビットの検査値は、ほかの長さでもまれに偶然合う。そのような候補は、この後の認証で外れる
+      expect([...demodulate(await codec.decode(result.image))].map((c) => c.frame.length)).toContain(size)
       expect(result.notices.join().includes('埋め込む量が多い')).toBe(stored > 183)
       expect(await extract(result.image, { passphrase, codec })).toEqual(exact(stored))
     }
@@ -406,9 +407,9 @@ describe('模擬変換と probe', () => {
       transform: (bytes, transform) => (used.push(transform.maxEdge), codec.transform(transform.maxEdge === 1280 ? photoBytes : bytes, transform)),
     }
     const photoBytes = new Uint8Array(await photo(1600, 1000))
-    expect(await simulate(output, embedded, failing, ({ maxEdge }) => maxEdge === 1280)).toBeNull()
+    expect(await simulate(output, (posted) => measure(posted, embedded), failing, ({ maxEdge }) => maxEdge === 1280)).toBeNull()
     expect(used).toEqual([720, 1080, 1080, 1280])
-    expect((await simulate(output, embedded, failing))!.map((row) => row.name)).toEqual(TRANSFORMS.map((t) => t.name))
+    expect((await simulate(output, (posted) => measure(posted, embedded), failing))!.map((row) => row.name)).toEqual(TRANSFORMS.map((t) => t.name))
   })
 
   it('埋め込みと違う強さでだけ読める場合も、復元できたと数える', async () => {

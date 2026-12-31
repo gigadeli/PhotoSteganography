@@ -68,7 +68,7 @@ export interface SimulationRow {
  */
 export async function simulate(
   image: Uint8Array,
-  embedded: Embedded,
+  measureIn: (image: RgbaImage) => Measurement,
   codec: ImageCodec,
   isRequired: (transform: Transform) => boolean = () => false,
 ): Promise<SimulationRow[] | null> {
@@ -77,7 +77,7 @@ export async function simulate(
   for (const { name, transform } of TRANSFORMS.toReversed()) {
     let result: Measurement | null = null
     try {
-      result = measure(await codec.decode(await codec.transform(image, transform)), embedded)
+      result = measureIn(await codec.decode(await codec.transform(image, transform)))
     } catch {
       // 測れなかったことを結果として返す。出力そのものは自己検証を終えている
     }

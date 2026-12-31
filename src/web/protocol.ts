@@ -1,9 +1,9 @@
 /** 画面と Worker の間でやり取りする内容 */
-import type { Content, CoverOptions, ImageKind, StegoErrorCode } from '../core/stego.ts'
+import type { Content, FileOptions, ImageKind, StegoErrorCode } from '../core/stego.ts'
 
 export type Mode = 'file' | 'sns'
 
-export interface ImageSettings extends CoverOptions {
+export interface ImageSettings extends FileOptions {
   robust?: boolean
   maxEdge?: number
   background?: [number, number, number]
@@ -14,6 +14,8 @@ export interface ImageSettings extends CoverOptions {
 export interface CapacityReport {
   capacity: number
   recommended: number
+  /** オーバーライドを使った場合の上限 */
+  overrideCapacity: number
   /** 選んだファイルの圧縮後のサイズ。ファイルがなければ null */
   stored: number | null
   /** SNS モードと、見分けられない場合は null */

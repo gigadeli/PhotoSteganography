@@ -1,5 +1,6 @@
 import { StegoError } from './errors.ts'
 import type { Stream } from './crypto.ts'
+import type { RawElements, RawValues } from './override.ts'
 
 /** §7 の format。暗号の関連データと公開配置に入る */
 export const FORMAT_PNG = 1
@@ -15,7 +16,13 @@ export interface Elements {
   parity: Uint8Array
 }
 
-export interface Cover extends Elements {
+/** 読み取った画像。通常の埋め込みとオーバーライドの、どちらとしても調べられる */
+export interface Readable extends Elements {
+  /** オーバーライドで使う、値の直接の読み取り。対象の要素は `parity` と同じとは限らない */
+  raw: RawValues
+}
+
+export interface Cover extends Readable {
   /** 384 + M の上限(§10) */
   bitLimit: number
   /** これを超えたら注意を表示するビット数(§10) */
@@ -24,6 +31,8 @@ export interface Cover extends Elements {
   costs(): Float32Array
   /** 偶奇を反転する要素を 1 とした列に従って画像を変更し、符号化して返す */
   write(change: Uint8Array, directions: Stream): Uint8Array
+  /** オーバーライドで使う。画像の写しに `fill` で直接書き込み、符号化して返す */
+  writeRaw(fill: (raw: RawElements) => Promise<void>): Promise<Uint8Array>
 }
 
 export interface CoverOptions {
@@ -49,8 +58,8 @@ export function checkMemory(estimate: number, limit = DEFAULT_MAX_MEMORY): void 
 
 /** 写真によらず決まって起きることの説明。画面では、写真に固有の注意と分けて扱う */
 export const ROUTINE_NOTICES = {
-  progressive: 'プログレッシブ形式の JPEG は、ベースライン形式で書き出します。画質は変わりません',
-  expanded: 'グレースケールやパレットの PNG は、RGB に展開して書き出します。見た目は同じで、ファイルは大きくなります',
+  progressive: 'プログレッシブ形式の JPEG は、ベースライン形式で書き出します',
+  expanded: 'グレースケールやパレットの PNG は、RGB に展開して書き出します。ファイルは大きくなります',
   reencoded: '撮影情報、色の設定、来歴情報、HDR 情報は消えます',
 }
 

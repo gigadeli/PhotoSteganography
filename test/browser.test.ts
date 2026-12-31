@@ -120,8 +120,8 @@ describe.skipIf(browser === null)('ブラウザ', () => {
   )
 
   it('固定テストベクトルを読める', async () => {
-    const { file, sns } = JSON.parse(readFileSync(path.join(vectors, 'vectors.json'), 'utf8'))
-    for (const vector of [...file, ...sns]) {
+    const { file, sns, override } = JSON.parse(readFileSync(path.join(vectors, 'vectors.json'), 'utf8'))
+    for (const vector of [...file, ...sns, ...override]) {
       const restored = await extractInBrowser(vector.image, readFileSync(path.join(vectors, vector.image)), vector.passphrase)
       expect(await describeFiles(restored), vector.image).toEqual(vector.files)
     }
@@ -250,6 +250,31 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.click('#content-files')
     expect(await page.locator('#embed-list li').count()).toBe(1)
   })
+
+  it.each(['file', 'sns'])('オーバーライド(%s)にすると、入りきらなかったものが入り、CLI と相互に読める', async (mode) => {
+    const big = [{ name: 'big.bin', data: randomData(mode === 'file' ? 60_000 : 3_000, 8) }]
+    const image = mode === 'file' ? samplePng(240, 160) : new Uint8Array(await photo(1200, 800))
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', image))
+    await page.click(`#mode-${mode}`)
+    await page.click('#content-files')
+    await page.setInputFiles('#embed-files', asUpload(big[0].name, big[0].data))
+    const amount = (text: string) => page.waitForFunction((t) => document.querySelector('#embed-capacity')!.textContent!.includes(t), text)
+    await amount('「オーバーライド」なら入ります')
+    await page.click('#override')
+    await amount(' / ')
+    await page.click('#embed-lock-public')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result', { timeout: 120_000 })
+    expect(await page.textContent('#embed-result')).toContain('画質が下がっています')
+    const output = await savedBy(() => page.click('#embed-result a'))
+    expect(await extract(output, { passphrase: null, codec: sharpCodec })).toEqual(big)
+    const { image: fromNode } =
+      mode === 'file'
+        ? await embed(image, big, { passphrase: null, override: true })
+        : await embedSns(image, big, { passphrase: null, codec: sharpCodec, override: true })
+    expect(await extractInBrowser('b', fromNode, null)).toEqual(big)
+  }, 240_000)
 
   it('容量を超えると、埋め込む前に知らせる', async () => {
     await page.reload()
