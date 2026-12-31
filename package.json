@@ -16,7 +16,8 @@
     "test": "vitest run",
     "web:dev": "vite",
     "web:build": "vite build",
-    "web": "vite build && vite preview"
+    "web": "vite build && vite preview",
+    "web:deploy": "vite build && cf deploy ./dist/web"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "cf": "^1.4.0",
     "fast-check": "^5.0.1",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",

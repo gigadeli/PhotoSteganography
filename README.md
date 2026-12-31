@@ -59,6 +59,12 @@ npm run web
 
 ビルドとプレビューが実行され、表示された localhost の URL をブラウザーで開くと GUI が使えます。画面は「埋め込む」「取り出す」の 2 つです。入れるものは、画面に書いた文章か、ファイルを選べます。開発中は `npm run web:dev` を使います。
 
+公開版は <https://photo-steganography.k3k.workers.dev> で使えます。画面のファイルを配信するだけで、写真、文章、パスフレーズは送信されません。更新するには、`npx cf auth login` で Cloudflare にログインしてから次を実行します。
+
+```powershell
+npm run web:deploy
+```
+
 ## 守られること、守られないこと
 
 守られること(設計上の目標):
