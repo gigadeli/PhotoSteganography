@@ -151,16 +151,68 @@ select {
   opacity: 0;
 }
 
-.photo img,
-.photo canvas {
+.photo img {
   grid-area: 1 / 1;
   display: block;
   max-width: 100%;
   max-height: 78vh;
 }
 
-.photo canvas {
-  pointer-events: none;
+/* 切り替えても配置が動かないよう、場所は残したまま隠す */
+.photo.after #embed-preview,
+.photo:not(.after) #embed-output {
+  visibility: hidden;
+}
+
+.views {
+  display: flex;
+  gap: 0.25rem;
+  padding-top: 0.75rem;
+}
+
+.views label {
+  position: relative;
+  cursor: pointer;
+}
+
+.views input {
+  position: absolute;
+  opacity: 0;
+}
+
+.views span {
+  display: block;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+}
+
+.views input:checked + span {
+  background: var(--ink);
+  color: var(--table);
+}
+
+.views input:focus-visible + span {
+  outline: 3px solid var(--pencil);
+  outline-offset: 2px;
+}
+
+/* 容量のうち使う割合。写真の加工と取り違えないよう、写真には重ねない */
+.usage {
+  height: 6px;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--backprint);
+}
+
+.usage div {
+  height: 100%;
+  background: var(--pencil);
+}
+
+.usage.over div {
+  background: var(--stamp);
 }
 
 .empty {
@@ -454,9 +506,16 @@ input:disabled {
     border-radius: 0;
   }
 
-  .photo img,
-  .photo canvas {
+  .photo img {
     max-height: 50vh;
+  }
+
+  .views {
+    padding: 0.75rem 1.25rem 0;
+  }
+
+  .usage {
+    margin: 0.75rem 1.25rem 0;
   }
 
   .caption {
@@ -467,11 +526,5 @@ input:disabled {
   .back {
     border-radius: 0;
     padding: 1.5rem 1.25rem 2.5rem;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .photo canvas {
-    transition: opacity 0.4s;
   }
 }

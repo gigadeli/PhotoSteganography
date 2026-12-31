@@ -14,7 +14,6 @@ import {
   secretFields,
   showMessage,
 } from './dom.ts'
-import { drawGrain } from './grain.ts'
 import type { CapacityReport, EmbedReport, ImageSettings, Mode, Requests } from './protocol.ts'
 
 const KIND_NAMES: Record<ImageKind, string> = {
@@ -38,13 +37,17 @@ export function setUpEmbed(): void {
   const client = new Client()
   const caption = byId('embed-caption')
   const image = byId<HTMLImageElement>('embed-preview')
-  const grain = byId<HTMLCanvasElement>('embed-grain')
+  const output = byId<HTMLImageElement>('embed-output')
+  const views = byId('embed-views')
+  const usage = byId('embed-usage')
   const list = byId('embed-list')
   const result = byId('embed-result')
   const secret = secretFields('embed')
   const saved = new SavedFiles()
   const checked = (id: string) => byId<HTMLInputElement>(id).checked
   let photo: File | null = null
+  /** 元の写真の表示が終わるのを待つためのもの */
+  let previewed: Promise<boolean> = Promise.resolve(false)
   let description = ''
   let files: File[] = []
   let busy = false
@@ -54,6 +57,33 @@ export function setUpEmbed(): void {
 
   const mode = () =>
     (document.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value as Mode | undefined) ?? null
+
+  /** 写真の欄に、元の写真と埋め込み後のどちらを表示するか */
+  function show(view: 'before' | 'after'): void {
+    output.parentElement!.classList.toggle('after', view === 'after')
+    views.querySelector<HTMLInputElement>(`input[value="${view}"]`)!.checked = true
+  }
+
+  /** 前の結果を消し、元の写真の表示に戻す */
+  function clearResult(): void {
+    saved.clear(result)
+    output.hidden = true
+    output.removeAttribute('src')
+    views.hidden = true
+    show('before')
+  }
+
+  /** 実際に保存される画像を表示し、元の写真と見比べられるようにする。元の写真を表示できなければ何もしない */
+  async function showOutput(data: Uint8Array): Promise<void> {
+    const url = saved.url(data, data[0] === 0x89 ? 'image/png' : 'image/jpeg')
+    output.src = url
+    const [decoded] = await Promise.all([output.decode().then(() => true, () => false), previewed])
+    // 待っている間に前の結果が消されていれば、src も変わっている
+    if (!decoded || image.hidden || output.getAttribute('src') !== url) return
+    output.hidden = false
+    views.hidden = false
+    show('after')
+  }
 
   /** 選んだ渡し方に関係する設定だけを読む */
   function settings(chosen: Mode): ImageSettings {
@@ -102,14 +132,17 @@ export function setUpEmbed(): void {
     }
     caption.classList.toggle('over', over)
     caption.replaceChildren(...lines.filter((line) => line !== '').map((line) => make('span', {}, line, make('br'))))
-    drawGrain(grain, image, report === null || report.stored === null ? 0 : report.stored / Math.max(1, report.capacity))
+    const share = report === null || report.stored === null ? 0 : report.stored / Math.max(1, report.capacity)
+    usage.hidden = share === 0
+    usage.classList.toggle('over', share > 1)
+    usage.querySelector('div')!.style.width = `${Math.min(100, Math.max(1, share * 100))}%`
   }
 
   /** 写真、渡し方、ファイル、設定のどれかが変わるたびに、入る量を調べ直す */
   async function refresh(): Promise<void> {
     if (busy) return
     client.cancel()
-    saved.clear(result)
+    clearResult()
     const chosen = mode()
     for (const group of document.querySelectorAll<HTMLElement>('#embed-details [data-for]')) {
       group.hidden = group.dataset.for !== 'any' && group.dataset.for !== (chosen ?? 'file')
@@ -152,7 +185,8 @@ export function setUpEmbed(): void {
     description = describePhoto(image, file)
     showMessage(byId('embed-message'), '')
     void refresh()
-    if (!(await preview(image, file, () => photo === file))) return
+    previewed = preview(image, file, () => photo === file)
+    if (!(await previewed)) return
     description = describePhoto(image, file)
     describe(latest, latestProblem)
   })
@@ -165,15 +199,15 @@ export function setUpEmbed(): void {
   for (const element of document.querySelectorAll('input[name="mode"], #embed-details input, #embed-details select')) {
     element.addEventListener('change', () => void refresh())
   }
-  secret.onChange(() => saved.clear(result))
-  new ResizeObserver(() => drawGrain(grain, image)).observe(image)
-
+  secret.onChange(clearResult)
+  views.addEventListener('change', (event) => show((event.target as HTMLInputElement).value as 'before' | 'after'))
   byId('embed-cancel').addEventListener('click', () => client.cancel())
   byId('panel-embed').addEventListener('submit', (event) => {
     event.preventDefault()
     if (busy) return
     busy = true
     client.cancel()
+    clearResult()
     void runTask(
       'embed',
       '埋め込んで、取り出せることを確かめています。大きな写真では数十秒かかります',
@@ -188,6 +222,8 @@ export function setUpEmbed(): void {
         const report = await client.request('embed', request)
         describe({ ...report, recommended: Infinity })
         showResult(result, saved, request, report)
+        // 表示を待つ間に中止できるように見えないよう、処理はここで終える
+        void showOutput(report.image)
       },
     ).finally(() => {
       busy = false

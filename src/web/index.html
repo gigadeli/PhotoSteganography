@@ -26,8 +26,13 @@
             <input type="file" id="embed-image" accept="image/png,image/jpeg" aria-label="写真を選ぶ" aria-describedby="embed-caption" />
             <span class="empty"><strong>写真を選ぶ</strong><span>PNG か JPEG。ここに置いても選べます</span></span>
             <img id="embed-preview" alt="" hidden />
-            <canvas id="embed-grain" aria-hidden="true" hidden></canvas>
+            <img id="embed-output" alt="" hidden />
           </label>
+          <div class="views" id="embed-views" role="radiogroup" aria-label="表示する画像" hidden>
+            <label><input type="radio" name="view" value="before" /><span>元の写真</span></label>
+            <label><input type="radio" name="view" value="after" /><span>埋め込み後(保存される画像)</span></label>
+          </div>
+          <div class="usage" id="embed-usage" aria-hidden="true" hidden><div></div></div>
           <p class="caption" id="embed-caption" aria-live="polite"></p>
         </section>
 

@@ -190,11 +190,16 @@ export async function runTask<T>(
 export class SavedFiles {
   readonly #urls: string[] = []
 
+  /** 結果欄と一緒に解放する URL を作る */
+  url(data: Uint8Array, type: string): string {
+    const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type }))
+    this.#urls.push(url)
+    return url
+  }
+
   /** 中身を開かせないよう、種類は常に汎用のバイナリにする */
   link(name: string, data: Uint8Array, label: string, className = ''): HTMLAnchorElement {
-    const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: 'application/octet-stream' }))
-    this.#urls.push(url)
-    return make('a', { href: url, download: name, className }, label)
+    return make('a', { href: this.url(data, 'application/octet-stream'), download: name, className }, label)
   }
 
   /** 結果欄を空にし、前の結果の中身をメモリから解放する */

@@ -217,6 +217,57 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     expect(await page.textContent('#embed-message')).toContain('パスフレーズを入力')
   })
 
+  it('写真には何も重ねず、埋め込み後は、保存される画像と元の写真を切り替えて見比べられる', async () => {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.jpg', new Uint8Array(await photo(400, 300))))
+    await page.check('input[name="mode"][value="file"]')
+    await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(500)))
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.waitForSelector('#embed-usage:not([hidden])')
+    const shown = () => page.$$eval('.front .photo > :not(input)', (all) => all.filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.id))
+    expect(await shown()).toEqual(['embed-preview'])
+    expect(await page.isHidden('#embed-views')).toBe(true)
+
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-views:not([hidden])')
+    expect(await shown()).toEqual(['embed-output'])
+    const displayed = await page.$eval('#embed-output', async (img) => {
+      const context = new OffscreenCanvas(400, 300).getContext('2d')!
+      context.drawImage(img as HTMLImageElement, 0, 0)
+      return [...context.getImageData(0, 0, 400, 300).data]
+    })
+    const output = await savedBy(() => page.click('#embed-result a'))
+    const pixels = await sharp(output).ensureAlpha().raw().toBuffer()
+    // 復号器の違いによる丸めの差だけを許す
+    expect(displayed.reduce((sum, v, i) => sum + Math.abs(v - pixels[i]), 0) / pixels.length).toBeLessThan(1)
+
+    await page.click('#embed-views label:first-child')
+    expect(await shown()).toEqual(['embed-preview'])
+    await page.check('input[name="embed-lock"][value="passphrase"]')
+    expect([await page.isHidden('#embed-views'), await shown()]).toEqual([true, ['embed-preview']])
+  })
+
+  it('元の写真の表示が遅れても、埋め込み後の画像と見比べられる', async () => {
+    await page.reload()
+    await page.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode = function () {
+        return this.id === 'embed-preview' ? new Promise((done) => ((window as unknown as { release: () => void }).release = done)) : decode.call(this)
+      }
+    })
+    await page.setInputFiles('#embed-image', asUpload('a.jpg', new Uint8Array(await photo(400, 300))))
+    await page.check('input[name="mode"][value="file"]')
+    await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(50)))
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])')
+    // 結果が出た後は、中止できるように見せない
+    expect([await page.isHidden('#embed-cancel'), await page.isHidden('#embed-views')]).toEqual([true, true])
+    await page.evaluate(() => (window as unknown as { release: () => void }).release())
+    await page.waitForSelector('#embed-views:not([hidden])')
+    expect(await page.isVisible('#embed-output')).toBe(true)
+  })
+
   it('画像の種類を見分けて表示し、選び直せる', async () => {
     await page.reload()
     const drawing = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/><circle cx="450" cy="300" r="200" fill="none" stroke="#000" stroke-width="8"/></svg>')
