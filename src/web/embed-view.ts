@@ -9,6 +9,7 @@ import {
   forScreen,
   make,
   onFiles,
+  photosButton,
   preview,
   runTask,
   SavedFiles,
@@ -280,15 +281,29 @@ function outputName(original: string, isPng: boolean): string {
 
 function showResult(result: HTMLElement, saved: SavedFiles, request: Requests['embed'], report: EmbedReport): void {
   saved.clear(result)
-  const name = outputName(request.image.name, report.image[0] === 0x89)
   const notes = [...(request.mode === 'sns' ? SNS_NOTES : FILE_NOTES), ...report.notices.map(forScreen)]
   result.replaceChildren(
     make('h2', {}, '埋め込みました。取り出しも確認済みです'),
-    saved.link(name, report.image, `保存(${bytes(report.image.length)})`, 'primary'),
+    ...saveControls(saved, request, report.image),
     make('ul', { className: 'notes' }, ...notes.map((note) => make('li', {}, note))),
   )
   if (report.simulation.length > 0) result.append(trials(report.simulation))
   result.hidden = false
+}
+
+/** 保存のボタン。iPhone では、写真ライブラリとファイルのどちらにも保存できるようにする */
+function saveControls(saved: SavedFiles, { image, mode }: Requests['embed'], data: Uint8Array): HTMLElement[] {
+  const isPng = data[0] === 0x89
+  const name = outputName(image.name, isPng)
+  const file = new File([new Uint8Array(data)], name, { type: isPng ? 'image/png' : 'image/jpeg' })
+  const hint = make('p', { className: 'steps' }, '「写真に保存」を押したら、開いたメニューで「画像を保存」を選びます')
+  // 写真アプリから送ると変換されやすいので、ファイルで送る場合はファイルへの保存を主にする
+  const toPhotos = photosButton(file, mode === 'sns' ? 'primary' : 'plain', () => {
+    hint.textContent = '共有メニューを開けませんでした。「ファイルに保存」を使ってください'
+  })
+  if (toPhotos === null) return [saved.link(name, data, `保存(${bytes(data.length)})`, 'primary')]
+  const toFiles = saved.link(name, data, 'ファイルに保存', mode === 'sns' ? 'plain' : 'primary')
+  return [make('div', { className: 'actions' }, ...(mode === 'sns' ? [toPhotos, toFiles] : [toFiles, toPhotos])), hint]
 }
 
 /** 縮小と再圧縮を試した結果。要点を見出しにし、内訳は開いたときに見せる */

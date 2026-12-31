@@ -184,6 +184,60 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     expect(new TextDecoder().decode(await savedBy(() => page.click('#extract-result a')))).toBe(written)
   })
 
+  it('iPhone では、保存するファイルをそのまま共有メニューに渡す。使えないときはファイルに保存できる', async () => {
+    const context = await browser!.newContext({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+    })
+    try {
+      const phone = await context.newPage()
+      await phone.addInitScript(() => {
+        const shared: ShareData[] = []
+        const failure = { name: '' }
+        Object.assign(window, { shared, failure })
+        navigator.canShare = (data) => data?.files?.length === 1
+        navigator.share = async (data) => {
+          shared.push(data!)
+          if (failure.name !== '') throw new DOMException('', failure.name)
+        }
+      })
+      type Stub = { shared: ShareData[]; failure: { name: string } }
+      for (const [mode, primary] of [['sns', '写真に保存'], ['file', 'ファイルに保存']]) {
+        await phone.goto(server.resolvedUrls!.local[0])
+        await phone.setInputFiles('#embed-image', asUpload('IMG_1.jpg', new Uint8Array(await photo(1200, 800))))
+        await phone.check(`input[name="mode"][value="${mode}"]`)
+        await phone.fill('#embed-text', '十時に駅前')
+        await phone.check('input[name="embed-lock"][value="public"]')
+        await phone.click('#embed-submit')
+        await phone.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
+        expect(await phone.textContent('#embed-result .primary')).toBe(primary)
+        await phone.click('#embed-result button')
+        const [download] = await Promise.all([phone.waitForEvent('download'), phone.click('#embed-result a')])
+        const shared = await phone.evaluate(async () => {
+          const [data, ...rest] = (window as unknown as Stub).shared
+          const [file] = data.files!
+          return { keys: Object.keys(data), rest: rest.length, name: file.name, type: file.type, bytes: [...new Uint8Array(await file.arrayBuffer())] }
+        })
+        const { bytes, ...about } = shared
+        expect(about).toEqual({ keys: ['files'], rest: 0, name: 'IMG_1-out.jpg', type: 'image/jpeg' })
+        expect(Buffer.from(bytes).equals(readFileSync(await download.path()))).toBe(true)
+      }
+      expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+
+      const press = async (name: string) => {
+        await phone.evaluate((value) => ((window as unknown as Stub).failure.name = value), name)
+        await phone.click('#embed-result button')
+        await phone.waitForTimeout(50)
+        return phone.textContent('#embed-result .steps')
+      }
+      expect(await press('AbortError')).toContain('「画像を保存」を選びます')
+      expect(await press('NotAllowedError')).toContain('「ファイルに保存」を使ってください')
+    } finally {
+      await context.close()
+    }
+  })
+
   it('文章とファイルを切り替えても、それぞれの内容が残り、選んだほうだけを入れる', async () => {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
