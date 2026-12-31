@@ -22,5 +22,5 @@ export class StegoError extends Error {
 
 /** 抽出の失敗は、原因によらず必ずこの 1 種類にする */
 export function noData(): StegoError {
-  return new StegoError('no-data', 'データを取り出せませんでした(データなし、パスフレーズ違い、または破損)')
+  return new StegoError('no-data', '取り出せませんでした。パスフレーズが違うか、データが入っていないか、壊れています')
 }

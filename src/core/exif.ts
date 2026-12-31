@@ -101,8 +101,8 @@ export function colorExif(tiff: Uint8Array): Uint8Array | null {
 export function exifNotices(tiff: Uint8Array): string[] {
   const { hasGps, hasThumbnail } = readExif(tiff)
   const notices: string[] = []
-  if (hasGps) notices.push('EXIF の位置情報(GPS)が出力にも残ります。除くには --strip-metadata を使ってください')
-  if (hasThumbnail) notices.push('EXIF のサムネイル(元画像の縮小版)が出力にも残ります。除くには --strip-metadata を使ってください')
+  if (hasGps) notices.push('撮影場所(GPS)の情報が写真に残っています。消すには --strip-metadata を使います')
+  if (hasThumbnail) notices.push('埋め込む前の縮小画像(サムネイル)が写真に残っています。消すには --strip-metadata を使います')
   return notices
 }
 

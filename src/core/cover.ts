@@ -48,4 +48,4 @@ export function checkMemory(estimate: number, limit = DEFAULT_MAX_MEMORY): void 
 }
 
 export const PROVENANCE_REJECTED =
-  'C2PA の来歴情報が付いています。変更すると検証が成立しなくなるため処理しません。来歴を捨ててよければ --discard-provenance を指定してください'
+  '来歴情報(C2PA)付きの写真です。埋め込むと来歴を証明できなくなります。捨ててよければ --discard-provenance を使ってください'

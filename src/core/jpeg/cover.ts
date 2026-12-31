@@ -71,7 +71,7 @@ export function openJpegCover(bytes: Uint8Array, options: CoverOptions = {}): Co
   const notices: string[] = []
   const segments = selectSegments(image, options, notices)
   checkEncodable(image)
-  if (image.progressive) notices.push('プログレッシブ形式の JPEG を、ベースライン形式に変換して出力します(画質は変わりません)')
+  if (image.progressive) notices.push('プログレッシブ形式の JPEG は、ベースライン形式で書き出します。画質は変わりません')
 
   const blocks = activeBlocks(image)
   const parity = readParity(blocks)

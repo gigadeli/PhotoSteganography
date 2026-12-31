@@ -132,10 +132,10 @@ export async function embed(image: Uint8Array, files: StegoFile[], options: Embe
 
   const notices = [...cover.notices]
   if (options.kind === 'line-art') {
-    notices.push('白黒の線画などは、べた塗りの中のわずかな変更も目立ちやすく、ファイルモードには写真のほうが向いています')
+    notices.push('線画はわずかな変化も目立ちます。ファイルモードには写真のほうが向いています')
   }
   if (usedBits(stored) > cover.bitNotice) {
-    notices.push('埋め込み量が多めです。画質の変化とファイルサイズの増加が目立ちやすくなります')
+    notices.push('埋め込む量が多く、画質の変化やサイズの増加に気づかれるかもしれません')
   }
   return { image: output, notices, stored, capacity: limit, recommended: recommendedFor(cover, limit) }
 }
@@ -273,21 +273,21 @@ async function writeSns(
     const simulation = await simulate(image, embedded, codec, isLast ? undefined : isRequired)
     if (simulation === null) continue
 
-    const notices = ['EXIF、カラープロファイル、来歴情報、HDR のゲインマップなどは出力に含まれません']
+    const notices = ['撮影情報、色の設定、来歴情報、HDR 情報は消えます']
     if (simulation[0].result?.recovered === false) {
-      notices.push('この画像では、縮小しなくても再圧縮だけで復元できなくなります。もっと大きい画像を使うか、内容を減らしてください')
+      notices.push('再圧縮だけで取り出せなくなります。もっと大きい写真を使うか、中身を減らしてください')
     } else if (!robust && simulation.some(({ result }) => result?.recovered === false)) {
-      notices.push('小さく縮小されると復元できないことがあります。色の変化が少し増えてもよければ、--robust で復元しやすくできます')
+      notices.push('小さく縮小されると取り出せません。避けたいときは --robust を使ってください')
     }
     if (TRANSFORMS.some(({ transform }, i) => simulation[i].result === null && isRequired(transform))) {
-      notices.push('この環境では試せない変換があり、強さはその結果を除いて選びました')
+      notices.push('この環境では試せない変換がありました')
     }
     if (image.length > POST_SIZE_NOTICE) {
-      notices.push('出力が 2 MB を超えています。投稿先の制限に触れる場合は --max-edge で縮小してください')
+      notices.push('2 MB を超えています。投稿できないときは --max-edge で小さくしてください')
     }
     return { image, notices, strength: STEPS.indexOf(step) + 1, simulation }
   }
-  throw new StegoError('capacity', 'この画像には安定して埋め込めません。内容を減らすか、別の画像を使ってください')
+  throw new StegoError('capacity', 'この写真には埋め込めません。中身を減らすか、別の写真を使ってください')
 }
 
 /** 再エンコードされても復元できるように、画像の青黄の色差へ埋め込む。出力は常に JPEG */
@@ -301,7 +301,7 @@ export async function embedSns(image: Uint8Array, files: StegoFile[], options: S
   const frame = await buildFrame(grid, size, packed, options.passphrase, randomBytes(SALT_BYTES))
   const output = await writeSns(pixels, grid, () => frame, options)
   await verify(output.image, files, { passphrase: options.passphrase, codec: options.codec })
-  if (stored > limits.recommended) output.notices.push('内容が多めです。色の変化が目立ちやすくなります')
+  if (stored > limits.recommended) output.notices.push('埋め込む量が多く、色の変化に気づかれるかもしれません')
   return { ...output, stored, ...limits }
 }
 

@@ -1,26 +1,29 @@
+/* 写真の側は、色のわずかな違いを見比べられるよう無彩色にする。色は伝票の側のインク 1 色だけ */
 :root {
-  --table: #dfe5ea;
-  --paper: #f8fafb;
-  --ink: #17233f;
-  --faded: #46566a;
-  --backprint: #b9c6d2;
-  --pencil: #2447bd;
-  --on-pencil: #ffffff;
-  --stamp: #a8242c;
-  --well: #cfd8df;
+  --stage: #8f8f8f;
+  --on-stage: #141414;
+  --mount: #2a2a2a;
+  --paper: #ffffff;
+  --tint: #e6f1ea;
+  --text: #1a1a1a;
+  --ink: #00583a;
+  --rule: #8abba2;
+  --on-ink: #ffffff;
+  --alert: #b80f1a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --table: #101825;
-    --paper: #1b2536;
-    --ink: #e3eaf2;
-    --faded: #a2b1c3;
-    --backprint: #3d4d63;
-    --pencil: #93adff;
-    --on-pencil: #0e1830;
-    --stamp: #ff9a98;
-    --well: #0a101a;
+    --stage: #3d3d3d;
+    --on-stage: #f0f0f0;
+    --mount: #a3a3a3;
+    --paper: #1c1c1c;
+    --tint: #22302a;
+    --text: #ececec;
+    --ink: #7fd0a8;
+    --rule: #41604f;
+    --on-ink: #10231a;
+    --alert: #ff8f8a;
   }
 }
 
@@ -33,22 +36,23 @@
 }
 
 body {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 27rem;
+  height: 100dvh;
   margin: 0;
-  background: var(--table);
-  color: var(--ink);
-  font-family: 'BIZ UDPGothic', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+  background: var(--stage);
+  color: var(--text);
+  font-family: 'BIZ UDPGothic', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   font-size: 1rem;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
-p,
-ul,
+h1,
 h2,
-fieldset,
-legend {
+p,
+ul {
   margin: 0;
   padding: 0;
-  border: 0;
 }
 
 button,
@@ -59,78 +63,87 @@ select {
 }
 
 :focus-visible {
-  outline: 3px solid var(--pencil);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
-.masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 2rem;
-  max-width: 76rem;
-  margin: 0 auto;
-  padding: 1.25rem 1.5rem 1rem;
-}
-
 .name {
+  align-self: center;
+  padding: 0 1.25rem;
+  color: var(--on-stage);
+  font-size: 0.875rem;
   font-weight: 700;
 }
 
+/* 選んでいないほうは、伝票の項目欄と同じ地色で奥に見せる */
 .tabs {
-  display: flex;
-  gap: 0.25rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 .tabs button {
-  padding: 0.35rem 1rem;
+  height: 3.25rem;
   border: 0;
-  border-radius: 999px;
-  background: none;
+  border-bottom: 2px solid var(--ink);
+  background: var(--tint);
+  color: var(--ink);
   cursor: pointer;
 }
 
+.tabs button + button {
+  border-left: 2px solid var(--ink);
+}
+
 .tabs button[aria-selected='true'] {
-  background: var(--ink);
-  color: var(--table);
+  border-bottom-color: transparent;
+  background: var(--paper);
+  color: var(--text);
+  font-weight: 700;
 }
 
-.offline {
-  margin-left: auto;
-  color: var(--faded);
-  font-size: 0.875rem;
+.tabs button:focus-visible {
+  outline-offset: -5px;
 }
 
-/* 左が写真の表、右が裏。1 枚の印画紙として並べる */
-.print {
+main {
+  grid-column: 1 / -1;
+  min-height: 0;
+}
+
+.work {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(20rem, 1fr);
-  max-width: 76rem;
-  margin: 0 auto 3rem;
-  padding: 0 1.5rem;
+  grid-template-columns: minmax(0, 1fr) 27rem;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
 }
 
-.front {
-  position: sticky;
-  top: 1rem;
-  align-self: start;
+/* ---- 写真 ---- */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  color: var(--on-stage);
 }
 
 .photo {
   position: relative;
   display: grid;
   place-items: center;
-  min-height: min(32rem, 70vh);
-  overflow: hidden;
-  border-radius: 3px 0 0 3px;
-  background: var(--well);
+  flex: 1;
+  width: 100%;
+  min-height: 0;
   cursor: pointer;
 }
 
-.photo:has(input:focus-visible),
-.attach:has(input:focus-visible) {
-  outline: 3px solid var(--pencil);
-  outline-offset: 2px;
+.photo.over {
+  box-shadow: inset 0 0 0 6px var(--ink);
+}
+
+.photo:has(input:focus-visible) {
+  outline: 3px solid var(--on-stage);
+  outline-offset: -8px;
 }
 
 .photo:has(input:disabled),
@@ -138,13 +151,9 @@ select {
   cursor: progress;
 }
 
-.photo.over,
-.attach.over {
-  box-shadow: inset 0 0 0 4px var(--pencil);
-}
-
 .photo input,
-.attach input {
+.attach input,
+.views input {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -152,10 +161,11 @@ select {
 }
 
 .photo img {
-  grid-area: 1 / 1;
-  display: block;
-  max-width: 100%;
-  max-height: 78vh;
+  position: absolute;
+  inset: 0 1.25rem 1.25rem;
+  width: calc(100% - 2.5rem);
+  height: calc(100% - 1.25rem);
+  object-fit: scale-down;
 }
 
 /* 切り替えても配置が動かないよう、場所は残したまま隠す */
@@ -164,10 +174,36 @@ select {
   visibility: hidden;
 }
 
+/* アルバムの台紙に貼る三角コーナー。ここに写真が入る */
+.empty {
+  --corner: 2.5rem;
+  --fold: var(--mount) 50%, transparent 50.5%;
+  display: grid;
+  place-content: center;
+  gap: 0.35rem;
+  width: min(72%, 40rem);
+  aspect-ratio: 3 / 2;
+  margin-bottom: 3.25rem;
+  background:
+    linear-gradient(135deg, var(--fold)) top left,
+    linear-gradient(225deg, var(--fold)) top right,
+    linear-gradient(45deg, var(--fold)) bottom left,
+    linear-gradient(315deg, var(--fold)) bottom right;
+  background-size: var(--corner) var(--corner);
+  background-repeat: no-repeat;
+  text-align: center;
+}
+
+.empty strong {
+  font-size: 1.75rem;
+  line-height: 1.4;
+}
+
 .views {
   display: flex;
-  gap: 0.25rem;
-  padding-top: 0.75rem;
+  margin-bottom: 1.25rem;
+  background: var(--paper);
+  color: var(--text);
 }
 
 .views label {
@@ -175,160 +211,129 @@ select {
   cursor: pointer;
 }
 
-.views input {
-  position: absolute;
-  opacity: 0;
-}
-
 .views span {
   display: block;
-  padding: 0.25rem 0.9rem;
-  border-radius: 999px;
-  font-size: 0.9375rem;
+  padding: 0.45rem 1.25rem;
 }
 
 .views input:checked + span {
   background: var(--ink);
-  color: var(--table);
+  color: var(--on-ink);
 }
 
 .views input:focus-visible + span {
-  outline: 3px solid var(--pencil);
+  outline: 3px solid var(--on-stage);
   outline-offset: 2px;
 }
 
-/* 容量のうち使う割合。写真の加工と取り違えないよう、写真には重ねない */
-.usage {
-  height: 6px;
-  margin-top: 0.75rem;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--backprint);
-}
+/* ---- 伝票 ---- */
 
-.usage div {
-  height: 100%;
-  background: var(--pencil);
-}
-
-.usage.over div {
-  background: var(--stamp);
-}
-
-.empty {
-  display: grid;
-  gap: 0.25rem;
-  padding: 2rem;
-  text-align: center;
-  color: var(--faded);
-}
-
-.empty strong {
-  color: var(--ink);
-  font-size: 1.6rem;
-  line-height: 1.4;
-}
-
-.caption {
-  min-height: 3.4em;
-  padding: 0.6rem 0.75rem 0 0;
-  color: var(--faded);
-  font-size: 0.9375rem;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.caption.over {
-  color: var(--stamp);
-}
-
-.back {
-  display: grid;
-  align-content: start;
-  gap: 2rem;
-  padding: 2rem 2.25rem 2.5rem;
-  border-radius: 0 3px 3px 0;
+.slip {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   background: var(--paper);
 }
 
-.field {
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.row {
   display: grid;
-  gap: 0.75rem;
-  min-width: 0;
+  grid-template-columns: 7.25rem minmax(0, 1fr);
+  border-bottom: 1px solid var(--rule);
 }
 
-.field legend,
-.field h2,
-.field summary {
-  margin-bottom: 0.5rem;
-  font-size: 1.125rem;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.field h2,
-.field summary {
-  margin-bottom: 0;
-}
-
-.field summary {
-  cursor: pointer;
-  font-size: 1rem;
-}
-
-.choice,
-.check {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.65rem;
-  align-items: start;
-  cursor: pointer;
-}
-
-.choice input,
-.check input[type='checkbox'] {
-  width: 1.15rem;
-  height: 1.15rem;
-  margin: 0.28rem 0 0;
-  accent-color: var(--pencil);
-}
-
-.check {
-  grid-template-columns: auto auto 1fr;
-}
-
-.choice strong {
-  display: block;
-  font-weight: 600;
-}
-
-.choice span span {
-  display: block;
-  color: var(--faded);
+.item {
+  padding: 0.95rem 0.5rem 0.95rem 1rem;
+  background: var(--tint);
+  color: var(--ink);
   font-size: 0.875rem;
-  line-height: 1.6;
+  font-weight: 700;
 }
 
-/* 記入欄は、はがきの罫線のように下線だけで示す */
-.secret,
-.field > div[data-for] {
+.entry {
   display: grid;
-  gap: 0.85rem;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 0.8rem 1rem;
+}
+
+.caption {
+  overflow-wrap: anywhere;
+}
+
+.caption span,
+.capacity span {
+  display: block;
+}
+
+.caption .size,
+.files .size {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+}
+
+.problem,
+.error {
+  color: var(--alert);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.choices label,
+.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+/* 選んだものに関係する 1 行だけを出す */
+.hint {
+  display: none;
+  font-size: 0.875rem;
+}
+
+.row:has([value='file']:checked) [data-when='file'],
+.row:has([value='sns']:checked) [data-when='sns'],
+.row:has([value='public']:checked) [data-when='public'] {
+  display: block;
 }
 
 .secret {
-  padding-left: 1.8rem;
+  display: grid;
+  gap: 0.6rem;
 }
 
-.secret label:not(.check),
-.field > div[data-for] > label:not(.check) {
+.secret .again,
+.more label:not(.check) {
   display: grid;
-  gap: 0.15rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
   font-size: 0.875rem;
 }
 
-.field > div[data-for] {
-  padding-top: 0.75rem;
+.secret .check,
+.more {
+  font-size: 0.875rem;
 }
 
 input[type='password'],
@@ -336,113 +341,173 @@ input[type='text'],
 input[type='number'],
 select {
   width: 100%;
-  min-height: 2.5rem;
-  padding: 0.3rem 0.1rem;
-  border: 0;
-  border-bottom: 2px solid var(--faded);
-  border-radius: 0;
-  background: transparent;
+  height: 2.4rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--paper);
   font-size: 1rem;
 }
 
-select option {
-  background: var(--paper);
+input[type='color'] {
+  width: 2.5rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid var(--ink);
+  background: none;
 }
 
-input:disabled {
+:disabled {
   opacity: 0.5;
 }
 
 .attach {
   position: relative;
   justify-self: start;
-  padding: 0.45rem 1.1rem;
-  border: 2px solid var(--pencil);
-  border-radius: 4px;
-  color: var(--pencil);
-  font-weight: 600;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  color: var(--ink);
   cursor: pointer;
 }
 
+.attach:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.attach.over {
+  background: var(--tint);
+}
+
 .files {
-  display: grid;
   list-style: none;
+}
+
+.files:empty,
+.capacity:empty,
+.message:empty,
+.error:empty {
+  display: none;
 }
 
 .files li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.75rem;
-  align-items: center;
-  padding: 0.35rem 0;
-  border-bottom: 1px solid var(--backprint);
+  align-items: baseline;
 }
 
 .files .title {
   overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-
-.files .size {
-  color: var(--faded);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .plain,
 .files button,
 .files a {
-  padding: 0.35rem 0.5rem;
+  padding: 0.2rem 0;
   border: 0;
   background: none;
-  color: var(--pencil);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
 
+/* 容量のうち使う割合。写真の加工と取り違えないよう、写真には重ねない */
+.usage {
+  height: 0.6rem;
+  border: 1px solid var(--ink);
+}
+
+.usage div {
+  height: 100%;
+  background: var(--ink);
+}
+
+.usage.over {
+  border-color: var(--alert);
+}
+
+.usage.over div {
+  background: var(--alert);
+}
+
+.capacity {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+summary {
+  padding: 0.95rem 1rem;
+  color: var(--ink);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+summary:focus-visible {
+  outline-offset: -4px;
+}
+
+.more {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.25rem 1rem 1.25rem;
+}
+
+.more .note {
+  margin: -0.7rem 0 0 1.6rem;
+}
+
+/* ---- 実行と結果 ---- */
+
+.act {
+  display: grid;
+  gap: 0.9rem;
+  max-height: 72%;
+  overflow-y: auto;
+  padding: 1rem;
+  border-top: 2px solid var(--ink);
+}
+
 .submit {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 1.25rem;
   align-items: center;
 }
 
 .primary {
-  display: inline-block;
-  padding: 0.7rem 1.6rem;
+  flex: 1;
+  display: block;
+  padding: 0.75rem 1rem;
   border: 0;
-  border-radius: 4px;
-  background: var(--pencil);
-  color: var(--on-pencil);
+  border-radius: 2px;
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 700;
+  text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
 
 .primary:disabled {
-  opacity: 0.55;
   cursor: progress;
 }
 
-.message:empty {
+/* 埋め込みが済んだら、同じ場所のボタンが「保存」に替わる */
+.act:has(.result:not([hidden])) .submit {
   display: none;
 }
 
 .message.error {
-  padding-left: 0.9rem;
-  border-left: 4px solid var(--stamp);
-  color: var(--stamp);
+  color: var(--alert);
 }
 
 .result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
   overflow-wrap: anywhere;
-  gap: 1rem;
-  justify-items: start;
-  padding-top: 1.5rem;
-  border-top: 2px solid var(--ink);
 }
 
 .result:focus {
@@ -450,81 +515,91 @@ input:disabled {
 }
 
 .result h2 {
-  font-size: 1.35rem;
-  line-height: 1.4;
-}
-
-.result h3 {
-  margin: 0 0 0.25rem;
   font-size: 1rem;
-}
-
-.result .files {
-  width: 100%;
+  line-height: 1.5;
 }
 
 .notes {
   display: grid;
   gap: 0.4rem;
-  padding-left: 1.2rem;
-  font-size: 0.9375rem;
-  line-height: 1.65;
+  padding-left: 1.1rem;
+  font-size: 0.875rem;
 }
 
 .trials {
+  font-size: 0.875rem;
+}
+
+.trials summary {
+  padding: 0;
+}
+
+.trials table {
+  margin-top: 0.4rem;
   border-collapse: collapse;
-  font-size: 0.9375rem;
 }
 
 .trials th,
 .trials td {
-  padding: 0.2rem 1.5rem 0.2rem 0;
-  text-align: left;
+  padding: 0.1rem 1.25rem 0.1rem 0;
   font-weight: 400;
+  text-align: left;
 }
 
 .trials .lost {
-  color: var(--stamp);
+  color: var(--alert);
 }
 
-@media (max-width: 52rem) {
-  .offline {
-    margin-left: 0;
+@media (max-width: 56rem) {
+  body {
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+    background: var(--paper);
   }
 
-  .print {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0;
+  .name {
+    padding: 0.6rem 1rem;
+    background: var(--stage);
   }
 
-  .front {
-    position: static;
+  .work {
+    display: block;
+    height: auto;
+  }
+
+  .stage {
+    background: var(--stage);
   }
 
   .photo {
-    min-height: 13rem;
-    border-radius: 0;
+    flex: none;
+    height: 46vh;
   }
 
   .photo img {
-    max-height: 50vh;
+    inset: 1rem;
+    width: calc(100% - 2rem);
+    height: calc(100% - 2rem);
+  }
+
+  .empty {
+    --corner: 1.75rem;
+    width: min(82%, 24rem);
+    margin: 0;
+  }
+
+  .empty strong {
+    font-size: 1.35rem;
   }
 
   .views {
-    padding: 0.75rem 1.25rem 0;
+    margin-bottom: 1rem;
   }
 
-  .usage {
-    margin: 0.75rem 1.25rem 0;
-  }
-
-  .caption {
-    min-height: 0;
-    padding: 0.6rem 1.25rem 1rem;
-  }
-
-  .back {
-    border-radius: 0;
-    padding: 1.5rem 1.25rem 2.5rem;
+  .rows,
+  .act {
+    max-height: none;
+    overflow: visible;
   }
 }

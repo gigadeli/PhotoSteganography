@@ -18,19 +18,17 @@ import type { CapacityReport, EmbedReport, ImageSettings, Mode, Requests } from 
 
 const KIND_NAMES: Record<ImageKind, string> = {
   photo: '写真',
-  illustration: 'べた塗りの多いイラスト',
-  'line-art': '白黒の線画や文字',
+  illustration: 'イラスト',
+  'line-art': '白黒の線画',
 }
 
-const FILE_NOTES = [
-  '出力は「ファイル」として送ってください。コピー&ペースト、編集後の保存、画像の自動最適化で失われます',
-  '元の写真を公開したり使い回したりしないでください。比べると変更した場所がわかります',
-]
-const PNG_NOTE = 'JPEG から変換した PNG は勧めません。JPEG の痕跡との食い違いが手がかりになりえます'
+const HEAVY_NOTE = '量が多く、よく見ると画質の変化がわかるかもしれません'
+const ORIGINAL_NOTE = '元の写真は公開しないでください。比べると気づかれます'
+const FILE_NOTES = ['「ファイル」として送ってください。画像として貼り付けると、中身が消えます', ORIGINAL_NOTE]
 const SNS_NOTES = [
-  '投稿した後に、自分で画像を保存し直して取り出せるか確かめてください。下の試験は、実際のサイトでの成功を保証しません',
-  '投稿時に切り抜かないでください。取り出すときは原寸に近い画像を保存してください',
-  '元の写真を公開したり使い回したりしないでください。比べると変更した場所がわかります',
+  '投稿したら写真を保存し直し、取り出せるか確かめてください',
+  '切り抜くと取り出せません',
+  ORIGINAL_NOTE,
 ]
 
 export function setUpEmbed(): void {
@@ -40,6 +38,9 @@ export function setUpEmbed(): void {
   const output = byId<HTMLImageElement>('embed-output')
   const views = byId('embed-views')
   const usage = byId('embed-usage')
+  const amount = byId('embed-capacity')
+  const edgeError = byId('edge-error')
+  const automatic = byId<HTMLSelectElement>('kind').options[0]
   const list = byId('embed-list')
   const result = byId('embed-result')
   const secret = secretFields('embed')
@@ -48,7 +49,7 @@ export function setUpEmbed(): void {
   let photo: File | null = null
   /** 元の写真の表示が終わるのを待つためのもの */
   let previewed: Promise<boolean> = Promise.resolve(false)
-  let description = ''
+  let description: HTMLElement[] = []
   let files: File[] = []
   let busy = false
   /** いま表示している容量。写真の表示が終わったときに描き直す */
@@ -96,7 +97,7 @@ export function setUpEmbed(): void {
       }
     }
     const edge = byId<HTMLInputElement>('max-edge')
-    if (!edge.validity.valid) throw new RequestError('input', '長辺の縮小は、512 から 20000 までの整数で指定してください')
+    if (!edge.validity.valid) throw new RequestError('input', '512 から 20000 までの整数にしてください')
     const color = parseInt(byId<HTMLInputElement>('background').value.slice(1), 16)
     return {
       robust: checked('robust'),
@@ -108,29 +109,24 @@ export function setUpEmbed(): void {
   function describe(report: CapacityReport | null, problem = ''): void {
     latest = report
     latestProblem = problem
-    const lines = [description]
-    let over = problem !== ''
-    if (problem !== '') lines.push(problem)
-    if (report !== null) {
-      const { capacity, recommended, stored, kind } = report
-      if (kind !== null) lines.push(`${KIND_NAMES[kind]}として処理します`)
-      if (stored === null) {
-        lines.push(`最大 ${bytes(capacity)} まで入ります`)
-        if (recommended < capacity) lines.push(`目立ちにくい目安は ${bytes(recommended)}`)
-      } else if (stored > capacity) {
-        over = true
-        lines.push(`入りきりません。圧縮後 ${bytes(stored)} に対して、入るのは ${bytes(capacity)} までです`)
-      } else {
-        lines.push(`圧縮後 ${bytes(stored)}。最大 ${bytes(capacity)} の ${Math.max(1, Math.round((stored / capacity) * 100))}% を使います`)
-        if (stored > recommended) lines.push('多めです。画質の変化とサイズの増加が目立ちやすくなります')
-      }
+    caption.replaceChildren(...description, ...(problem === '' ? [] : [make('span', { className: 'problem' }, problem)]))
+    automatic.textContent = report?.kind ? `自動(${KIND_NAMES[report.kind]})` : '自動'
+
+    const { capacity = 0, recommended = 0, stored = null } = report ?? {}
+    const lines: HTMLElement[] = []
+    if (report !== null && stored === null) {
+      lines.push(make('span', {}, `${bytes(capacity)}まで入ります`))
+      if (recommended < capacity) lines.push(make('span', {}, `きれいに仕上げるなら ${bytes(recommended)}まで`))
+    } else if (stored !== null && stored > capacity) {
+      lines.push(make('span', { className: 'problem' }, `入りきりません。${bytes(capacity)}までのところ、${bytes(stored)}あります`))
+    } else if (stored !== null) {
+      lines.push(make('span', {}, `${bytes(stored)} / ${bytes(capacity)}`))
+      if (stored > recommended) lines.push(make('span', {}, HEAVY_NOTE))
     }
-    caption.classList.toggle('over', over)
-    caption.replaceChildren(...lines.filter((line) => line !== '').map((line) => make('span', {}, line, make('br'))))
-    const share = report === null || report.stored === null ? 0 : report.stored / Math.max(1, report.capacity)
-    usage.hidden = share === 0
-    usage.classList.toggle('over', share > 1)
-    usage.querySelector('div')!.style.width = `${Math.min(100, Math.max(1, share * 100))}%`
+    amount.replaceChildren(...lines)
+    usage.hidden = stored === null
+    usage.classList.toggle('over', stored !== null && stored > capacity)
+    usage.querySelector('div')!.style.width = `${Math.min(100, Math.max(1, ((stored ?? 0) / Math.max(1, capacity)) * 100))}%`
   }
 
   /** 写真、渡し方、ファイル、設定のどれかが変わるたびに、入る量を調べ直す */
@@ -138,6 +134,7 @@ export function setUpEmbed(): void {
     if (busy) return
     client.cancel()
     clearResult()
+    showMessage(edgeError, '')
     const chosen = mode()
     for (const group of document.querySelectorAll<HTMLElement>('#embed-details [data-for]')) {
       group.hidden = group.dataset.for !== (chosen ?? 'file')
@@ -148,7 +145,10 @@ export function setUpEmbed(): void {
     try {
       describe(await client.request('capacity', { image: photo, files, mode: chosen, settings: settings(chosen) }))
     } catch (error) {
-      if (!(error instanceof CancelledError)) describe(null, errorText(error))
+      if (error instanceof CancelledError) return
+      // 設定の誤りは、直す欄のそばに出す
+      if (error instanceof RequestError && error.code === 'input') showMessage(edgeError, error.message, true)
+      else describe(null, errorText(error))
     }
   }
 
@@ -201,17 +201,19 @@ export function setUpEmbed(): void {
     event.preventDefault()
     if (busy) return
     busy = true
-    client.cancel()
+    let started = false
     clearResult()
     void runTask(
       'embed',
-      '埋め込んで、取り出せることを確かめています。大きな写真では数十秒かかります',
+      '埋め込んでいます。大きな写真では数十秒かかります',
       () => {
         const chosen = mode()
         if (photo === null) throw new RequestError('input', '写真を選んでください')
         if (chosen === null) throw new RequestError('input', '渡し方を選んでください')
-        if (files.length === 0) throw new RequestError('input', '入れるファイルを追加してください')
-        return { image: photo, files, mode: chosen, settings: settings(chosen), passphrase: secret.read() }
+        if (files.length === 0) throw new RequestError('input', '入れるものを追加してください')
+        const request = { image: photo, files, mode: chosen, settings: settings(chosen), passphrase: secret.read() }
+        started = true
+        return request
       },
       async (request) => {
         const report = await client.request('embed', request)
@@ -224,7 +226,7 @@ export function setUpEmbed(): void {
     ).finally(() => {
       busy = false
       // 中止や失敗の後は、容量の表示を現在の設定に合わせ直す
-      if (result.hidden) void refresh()
+      if (started && result.hidden) void refresh()
     })
   })
 }
@@ -236,36 +238,35 @@ function outputName(original: string, isPng: boolean): string {
 
 function showResult(result: HTMLElement, saved: SavedFiles, request: Requests['embed'], report: EmbedReport): void {
   saved.clear(result)
-  const isPng = report.image[0] === 0x89
-  const notes = [
-    ...(request.passphrase === null ? ['パスフレーズなしなので、誰でも取り出せます'] : []),
-    ...(request.mode === 'sns' ? SNS_NOTES : FILE_NOTES),
-    ...(isPng ? [PNG_NOTE] : []),
-    ...report.notices.map(forScreen),
-  ]
-  const name = outputName(request.image.name, isPng)
+  const name = outputName(request.image.name, report.image[0] === 0x89)
+  const notes = [...(request.mode === 'sns' ? SNS_NOTES : FILE_NOTES), ...report.notices.map(forScreen)]
   result.replaceChildren(
-    make('h2', {}, '埋め込みました'),
-    make('p', {}, `${name}(${bytes(report.image.length)})。取り出せることを確認済みです`),
-    saved.link(name, report.image, '写真を保存', 'primary'),
+    make('h2', {}, '埋め込みました。取り出しも確認済みです'),
+    saved.link(name, report.image, `保存(${bytes(report.image.length)})`, 'primary'),
     make('ul', { className: 'notes' }, ...notes.map((note) => make('li', {}, note))),
   )
-  if (report.simulation.length > 0) {
-    const rows = report.simulation.map(({ name: transform, recovered }) =>
+  if (report.simulation.length > 0) result.append(trials(report.simulation))
+  result.hidden = false
+}
+
+/** 縮小と再圧縮を試した結果。要点を見出しにし、内訳は開いたときに見せる */
+function trials(rows: EmbedReport['simulation']): HTMLElement {
+  const passed = rows.filter((row) => row.recovered === true).length
+  const verdict = (recovered: boolean | null) => (recovered === null ? '試せない' : recovered ? '取り出せた' : '取り出せない')
+  return make(
+    'details',
+    { className: 'trials' },
+    make('summary', {}, `縮小と再圧縮を ${rows.length} 通り試し、${passed} 通りで取り出せました`),
+    make(
+      'table',
+      {},
       make(
-        'tr',
+        'tbody',
         {},
-        make('th', { scope: 'row' }, transform),
-        make(
-          'td',
-          { className: recovered === false ? 'lost' : '' },
-          recovered === null ? 'このブラウザでは試せません' : recovered ? '取り出せた' : '取り出せない',
+        ...rows.map(({ name, recovered }) =>
+          make('tr', {}, make('th', { scope: 'row' }, name), make('td', { className: recovered === false ? 'lost' : '' }, verdict(recovered))),
         ),
       ),
-    )
-    result.append(
-      make('div', {}, make('h3', {}, '縮小と再圧縮の試験'), make('table', { className: 'trials' }, make('tbody', {}, ...rows))),
-    )
-  }
-  result.hidden = false
+    ),
+  )
 }

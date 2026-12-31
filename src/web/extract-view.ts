@@ -18,8 +18,8 @@ export function setUpExtract(): void {
     saved.clear(result)
     showMessage(byId('extract-message'), '')
     image.hidden = true
-    byId('extract-caption').textContent = describePhoto(image, file)
-    if (await preview(image, file, () => photo === file)) byId('extract-caption').textContent = describePhoto(image, file)
+    byId('extract-caption').replaceChildren(...describePhoto(image, file))
+    if (await preview(image, file, () => photo === file)) byId('extract-caption').replaceChildren(...describePhoto(image, file))
   })
   secret.onChange(() => saved.clear(result))
 
@@ -35,7 +35,14 @@ export function setUpExtract(): void {
         if (photo === null) throw new RequestError('input', '写真を選んでください')
         return { image: photo, passphrase: secret.read() }
       },
-      async (request) => showFiles(result, saved, await client.request('extract', request)),
+      async (request) => {
+        try {
+          showFiles(result, saved, await client.request('extract', request))
+        } catch (error) {
+          if (!(error instanceof RequestError) || error.code !== 'no-data') throw error
+          throw new RequestError('no-data', `${error.message}。SNS の写真なら、元の大きさで保存し直してみてください`)
+        }
+      },
     ).finally(() => {
       busy = false
     })
@@ -54,12 +61,12 @@ function showFiles(result: HTMLElement, saved: SavedFiles, files: StegoFile[]): 
     make('li', {}, make('span', { className: 'title' }, names[i]), make('span', { className: 'size' }, bytes(data.length)), links[i]),
   )
   result.replaceChildren(
-    make('h2', {}, `${files.length} 個のファイルを取り出しました`),
+    make('h2', {}, '取り出しました'),
     make('ul', { className: 'files' }, ...rows),
   )
-  const notes = ['他人から受け取ったファイルは、取り出せても安全とは限りません。心当たりのないものは開かないでください']
+  const notes = ['心当たりのないファイルは開かないでください']
   if (files.some((file, i) => file.name !== names[i])) {
-    notes.push('この端末で使えない文字を含む名前や、重複した名前は変更しました')
+    notes.push('使えない文字や重複のある名前は、付け直しました')
   }
   result.append(make('ul', { className: 'notes' }, ...notes.map((note) => make('li', {}, note))))
   result.hidden = false

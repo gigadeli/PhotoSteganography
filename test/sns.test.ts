@@ -204,7 +204,7 @@ describe('SNS モードの往復', () => {
       const result = await embedSns(image, exact(stored), { passphrase, codec })
       expect(result.stored).toBe(stored)
       expect([...demodulate(await codec.decode(result.image))].map((c) => c.frame.length)).toEqual([size])
-      expect(result.notices.join().includes('内容が多めです')).toBe(stored > 183)
+      expect(result.notices.join().includes('埋め込む量が多く')).toBe(stored > 183)
       expect(await extract(result.image, { passphrase, codec })).toEqual(exact(stored))
     }
     expect(await failure(() => embedSns(image, exact(408), { passphrase, codec }))).toBe('capacity')
@@ -374,7 +374,7 @@ describe('SNS モードの往復', () => {
       const { image: output, notices } = await embedSns(image, [{ name: 'a', data: randomData(78) }], { passphrase, codec, robust: true })
       const [before, after] = [await sharp(image).raw().toBuffer(), await sharp(output).raw().toBuffer()]
       expect(before.reduce((max, v, i) => Math.max(max, Math.abs(v - after[i])), 0), background).toBeLessThan(45)
-      expect(notices.join()).toContain('再圧縮だけで復元できなくなります')
+      expect(notices.join()).toContain('再圧縮だけで取り出せなくなります')
     }
   })
 

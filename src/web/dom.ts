@@ -28,16 +28,17 @@ export function bytes(value: number): string {
 
 /** コアのメッセージは CLI のオプション名で案内するので、画面の設定名に直す */
 const OPTION_LABELS: Record<string, string> = {
-  '--strip-extras': '主画像以外を捨てる',
-  '--strip-metadata': 'メタデータを除く',
-  '--discard-provenance': 'C2PA の来歴情報を捨てる',
-  '--background': '透過部分をこの色で塗る',
-  '--robust': '復元しやすさを優先する',
-  '--max-edge': '長辺を縮小する',
+  '--strip-extras': '付属の動画や HDR 情報を捨てる',
+  '--strip-metadata': '撮影場所などの情報を消す',
+  '--discard-provenance': '来歴情報(C2PA)を捨てる',
+  '--background': '透明な部分を塗る',
+  '--robust': '小さく縮小されても読めるようにする',
+  '--max-edge': '長辺の上限',
 }
 
 export function forScreen(message: string): string {
-  return message.replace(/--[a-z-]+/g, (option) => `詳細設定の「${OPTION_LABELS[option] ?? option}」`)
+  // 日本語の中では、置き換えた後に前後の空白が要らない
+  return message.replace(/ ?--[a-z-]+ ?/g, (option) => `詳細設定の「${OPTION_LABELS[option.trim()] ?? option.trim()}」`)
 }
 
 export function errorText(error: unknown): string {
@@ -101,10 +102,10 @@ export async function preview(image: HTMLImageElement, file: File, isCurrent: ()
   return true
 }
 
-/** ファイル名、表示できていれば寸法、サイズ */
-export function describePhoto(image: HTMLImageElement, file: File): string {
+/** ファイル名の行と、寸法(表示できていれば)とサイズの行 */
+export function describePhoto(image: HTMLImageElement, file: File): HTMLElement[] {
   const size = image.hidden ? '' : `${image.naturalWidth}×${image.naturalHeight}、`
-  return `${file.name}(${size}${bytes(file.size)})`
+  return [make('span', {}, file.name), make('span', { className: 'size' }, `${size}${bytes(file.size)}`)]
 }
 
 /** パスフレーズの欄。公開モードは独立した選択肢で、空欄から切り替わることはない */
@@ -130,7 +131,7 @@ export function secretFields(prefix: 'embed' | 'extract'): { read(): string | nu
       }
       if (second !== undefined && first.value !== second.value) {
         second.focus()
-        throw new RequestError('input', '2 つのパスフレーズが一致しません')
+        throw new RequestError('input', '2 つのパスフレーズが違います')
       }
       return first.value
     },

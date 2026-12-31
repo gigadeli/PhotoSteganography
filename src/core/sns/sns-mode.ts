@@ -53,7 +53,7 @@ export function flatten(image: RgbaImage, background?: readonly [number, number,
   for (let i = 3; i < data.length && opaque; i += 4) opaque = data[i] === 255
   if (opaque) return image
   if (background === undefined) {
-    throw new StegoError('unsupported', '透過画像です。--background で背景色を指定すると、合成した画像に埋め込みます')
+    throw new StegoError('unsupported', '透明な部分がある画像です。--background で塗る色を決めてください')
   }
   const out = new Uint8Array(data.length)
   for (let i = 0; i < data.length; i += 4) {

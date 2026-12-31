@@ -201,7 +201,7 @@ function selectChunks(
 
   const expanded = !isPlain(file)
   const isGray = file.encoding.color === 0 || file.encoding.color === 4
-  if (expanded) notices.push('グレースケールやパレットなどの PNG を、RGB に展開して出力します(見た目は変わりませんが、ファイルは大きくなります)')
+  if (expanded) notices.push('グレースケールやパレットの PNG は、RGB に展開して書き出します。見た目は同じで、ファイルは大きくなります')
   const removed = new Set<string>()
   const keep = (chunk: PngChunk): boolean => {
     if (provenance.has(chunk)) return false
