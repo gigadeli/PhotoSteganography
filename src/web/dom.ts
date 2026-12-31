@@ -111,32 +111,25 @@ export function describePhoto(image: HTMLImageElement, file: File): HTMLElement[
 /** パスフレーズの欄。公開モードは独立した選択肢で、空欄から切り替わることはない */
 export function secretFields(prefix: 'embed' | 'extract'): { read(): string | null; onChange(listener: () => void): void } {
   const secret = byId(`${prefix}-secret`)
-  const inputs = [...secret.querySelectorAll<HTMLInputElement>('input[type="password"]')]
+  const input = byId<HTMLInputElement>(`${prefix}-passphrase`)
   const show = byId<HTMLInputElement>(`${prefix}-show`)
   const locks = [...document.querySelectorAll<HTMLInputElement>(`input[name="${prefix}-lock"]`)]
   const isPublic = () => locks.find((lock) => lock.checked)?.value === 'public'
 
-  show.addEventListener('change', () => {
-    for (const input of inputs) input.type = show.checked ? 'text' : 'password'
-  })
+  show.addEventListener('change', () => (input.type = show.checked ? 'text' : 'password'))
   for (const lock of locks) lock.addEventListener('change', () => (secret.hidden = isPublic()))
 
   return {
     read() {
       if (isPublic()) return null
-      const [first, second] = inputs
-      if (first.value === '') {
-        first.focus()
+      if (input.value === '') {
+        input.focus()
         throw new RequestError('input', 'パスフレーズを入力してください')
       }
-      if (second !== undefined && first.value !== second.value) {
-        second.focus()
-        throw new RequestError('input', '2 つのパスフレーズが違います')
-      }
-      return first.value
+      return input.value
     },
     onChange(listener) {
-      for (const element of [...inputs, ...locks]) element.addEventListener('input', listener)
+      for (const element of [input, ...locks]) element.addEventListener('input', listener)
     },
   }
 }

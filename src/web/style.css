@@ -345,7 +345,6 @@ input[type='checkbox'] {
   gap: 0.6rem;
 }
 
-.secret .again,
 .more label:not(.check) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

@@ -62,7 +62,6 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', files.map((file) => asUpload(file.name, file.data)))
     await page.fill('#embed-passphrase', passphrase)
-    await page.fill('#embed-confirm', passphrase)
     if (robust) {
       await page.click('#embed-details summary')
       await page.check('#robust')
@@ -144,10 +143,6 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     expect(await page.textContent('#embed-message')).toContain('パスフレーズを入力')
     // 入力漏れでは何も変わっていないので、使用量の表示を消さない
     expect(await page.textContent('#embed-capacity')).toContain(' / ')
-    await page.fill('#embed-passphrase', 'a')
-    await page.fill('#embed-confirm', 'b')
-    await page.click('#embed-submit')
-    expect(await page.textContent('#embed-message')).toContain('パスフレーズが違います')
     expect(await page.isHidden('#embed-result')).toBe(true)
   })
 
@@ -485,7 +480,6 @@ describe.skipIf(browser === null)('ブラウザ', () => {
       await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('url.txt', randomData(200)))
       await page.fill('#embed-passphrase', 'x')
-      await page.fill('#embed-confirm', 'x')
       await page.click('#embed-submit')
       await page.waitForSelector('#embed-result:not([hidden])')
       await shot(`${label}-result`)
