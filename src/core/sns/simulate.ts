@@ -1,11 +1,10 @@
 import { equal, toBits, u16le } from '../bytes.ts'
 import { publicKey, Stream } from '../crypto.ts'
 import { convEncode } from './conv.ts'
-import { frameLength } from './frame.ts'
+import { frameSizes } from './frame.ts'
 import type { Grid } from './grid.ts'
 import type { ImageCodec, RgbaImage, Transform } from './image.ts'
-import { spread, type Profile } from './qim.ts'
-import { demodulate, type Candidate, type Embedded } from './sns-mode.ts'
+import { readers, STEPS, type Embedded, type Reader } from './sns-mode.ts'
 
 export type { Embedded } from './sns-mode.ts'
 
@@ -23,26 +22,38 @@ export const TRANSFORMS: { name: string; transform: Transform }[] = [
 export interface Measurement {
   /** 同じフレームを誤りなく復元できたか */
   recovered: boolean
-  /** 誤り訂正の前に、要素が運ぶビットを読み違えた割合。無関係な画像では 0.5 付近になる */
+  /** 誤り訂正の前に、符号のビットを読み違えた割合。無関係な画像では 0.5 付近になる */
   errorRate: number
 }
 
-/** 候補の要素ごとの硬判定を、埋め込んだはずのビットと比べる */
-function errorRate({ soft, place }: Candidate, frame: Uint8Array): number {
-  const bits = spread(convEncode(toBits(frame)), place)
+/** 軟値を、埋め込んだはずのビットと比べる。`agreement` は軟値の一致度の平均で、最大 1 */
+function compare(reader: Reader, step: number, frame: Uint8Array): { errorRate: number; agreement: number } {
+  const soft = reader.soft(frame.length, step)
+  const code = convEncode(toBits(frame))
   let wrong = 0
-  for (let i = 0; i < bits.length; i++) if ((soft[i] < 0 ? 1 : 0) !== bits[i]) wrong++
-  return wrong / bits.length
+  let sum = 0
+  for (let i = 0; i < code.length; i++) {
+    const match = code[i] === 1 ? -soft[i] : soft[i]
+    if (match < 0) wrong++
+    sum += match
+  }
+  return { errorRate: wrong / code.length, agreement: sum / code.length }
 }
 
-const sameGrid = (a: Embedded, b: Embedded) =>
-  a.profile.id === b.profile.id && a.grid.columns === b.grid.columns && a.grid.rows === b.grid.rows
+/** フレームを誤りなく読める強さ。埋め込んだ強さを先に試し、どれでも読めなければ null */
+function readableStep(reader: Reader, embedded: number, frame: Uint8Array): number | null {
+  const steps = [embedded, ...STEPS.filter((step) => step !== embedded)]
+  return steps.find((step) => equal(reader.read(frame.length, step), frame)) ?? null
+}
 
-export function measure(image: RgbaImage, embedded: Embedded): Measurement {
-  const candidate = demodulate(image).find((c) => sameGrid(c, embedded))
-  if (candidate === undefined) return { recovered: false, errorRate: 0.5 }
-  // フレーム全体が認証の対象なので、完全一致と認証の成功は同じ意味になる
-  return { recovered: equal(candidate.frame, embedded.frame), errorRate: errorRate(candidate, embedded.frame) }
+export function measure(image: RgbaImage, { grid, step, frame }: Embedded): Measurement {
+  for (const reader of readers(image)) {
+    if (reader.grid.columns !== grid.columns || reader.grid.rows !== grid.rows) continue
+    // 抽出側はすべての強さで読む。変換で色が薄まると、埋め込みと違う強さでだけ読めることがある
+    const readable = readableStep(reader, step, frame)
+    return { recovered: readable !== null, errorRate: compare(reader, readable ?? step, frame).errorRate }
+  }
+  return { recovered: false, errorRate: 0.5 }
 }
 
 export interface SimulationRow {
@@ -51,44 +62,61 @@ export interface SimulationRow {
   result: Measurement | null
 }
 
-/** 書き出したファイルに変換を適用し、どこまで復元できるかを調べる */
-export async function simulate(image: Uint8Array, embedded: Embedded, codec: ImageCodec): Promise<SimulationRow[]> {
+/**
+ * 書き出したファイルに変換を適用し、どこまで復元できるかを調べる。
+ * `isRequired` に当てはまる変換で復元できなければ、残りを試さずに null を返す。
+ */
+export async function simulate(
+  image: Uint8Array,
+  embedded: Embedded,
+  codec: ImageCodec,
+  isRequired: (transform: Transform) => boolean = () => false,
+): Promise<SimulationRow[] | null> {
   const rows: SimulationRow[] = []
-  for (const { name, transform } of TRANSFORMS) {
+  // 厳しい変換から試す
+  for (const { name, transform } of TRANSFORMS.toReversed()) {
     let result: Measurement | null = null
     try {
       result = measure(await codec.decode(await codec.transform(image, transform)), embedded)
     } catch {
       // 測れなかったことを結果として返す。出力そのものは自己検証を終えている
     }
-    rows.push({ name, result })
+    if (result?.recovered === false && isRequired(transform)) return null
+    rows.unshift({ name, result })
   }
   return rows
 }
 
-/** 試験画像に入れる既知のフレーム。格子とプロファイルだけから再現できる */
-export function probeFrame(profile: Profile, grid: Grid): Uint8Array {
-  const stream = new Stream(publicKey('probe', Uint8Array.of(profile.id), u16le(grid.columns), u16le(grid.rows)))
-  return Uint8Array.from({ length: frameLength(profile, grid) }, () => stream.next())
+/** 試験画像に入れる既知のフレーム。格子、長さ、強さだけから再現できる */
+export function probeFrame(grid: Grid, size: number, step: number): Uint8Array {
+  const stream = new Stream(publicKey('probe', u16le(grid.columns), u16le(grid.rows), u16le(size), u16le(step)))
+  return Uint8Array.from({ length: size }, () => stream.next())
 }
 
 export interface ProbeReading extends Measurement {
-  profile: Profile
+  /** 埋め込んだときの強さ */
+  step: number
 }
 
-/** 誤り率がこれ以下なら、試験画像だったとみなす。数万要素の偶然の一致では起きない */
-const PROBE_THRESHOLD = 0.45
+/** 誤り率がこれ以下なら、試験画像だったとみなす。千個以上のビットの偶然の一致では起きない */
+const PROBE_THRESHOLD = 0.35
 
-/** 試験画像を読む。どのプロファイルの試験画像とも認められなければ null */
+/** 試験画像を読む。試験画像と認められなければ null */
 export function readProbe(image: RgbaImage): ProbeReading | null {
-  let best: ProbeReading | null = null
-  for (const candidate of demodulate(image)) {
-    const { profile, grid, frame } = candidate
-    const expected = probeFrame(profile, grid)
-    const rate = errorRate(candidate, expected)
-    if (rate <= (best?.errorRate ?? PROBE_THRESHOLD)) {
-      best = { profile, errorRate: rate, recovered: equal(frame, expected) }
+  let best: { reader: Reader; step: number; frame: Uint8Array; errorRate: number; agreement: number } | null = null
+  for (const reader of readers(image)) {
+    for (const size of frameSizes(reader.grid)) {
+      for (const step of STEPS) {
+        const frame = probeFrame(reader.grid, size, step)
+        for (const reading of STEPS) {
+          const { errorRate, agreement } = compare(reader, reading, frame)
+          if (errorRate <= PROBE_THRESHOLD && agreement > (best?.agreement ?? 0)) best = { reader, step, frame, errorRate, agreement }
+        }
+      }
     }
   }
-  return best
+  if (best === null) return null
+  const { reader, step, frame } = best
+  const readable = readableStep(reader, step, frame)
+  return { step, recovered: readable !== null, errorRate: readable === null ? best.errorRate : compare(reader, readable, frame).errorRate }
 }

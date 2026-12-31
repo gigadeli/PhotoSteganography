@@ -10,13 +10,11 @@ import {
   identify,
   inspectProbe,
   makeProbe,
-  simulate,
   StegoError,
   storedSize,
-  type Embedded,
   type ImageKind,
+  type SimulationRow,
   type SnsImageOptions,
-  type SnsProfile,
 } from '../core/stego.ts'
 import {
   parseCli,
@@ -25,7 +23,6 @@ import {
   type CapacityArgs,
   type EmbedArgs,
   type ExtractArgs,
-  type KindArgs,
   type Mode,
   type ProbeMakeArgs,
   type SnsArgs,
@@ -61,7 +58,7 @@ const USAGE = `使い方:
 embed:
   -o, --output <出力>   出力画像。既存のファイルは上書きしない
   --mode file|sns       file: ファイルのまま送る。大容量だが、再圧縮や縮小で失われる
-                        sns:  再エンコードするサイトに投稿する。1 KB 前後まで。出力は JPEG
+                        sns:  再エンコードするサイトに投稿する。短いテキスト向け(数百バイトまで)。出力は JPEG
                         省略すると尋ねる(対話できない環境ではエラー)
 
 extract:
@@ -71,19 +68,13 @@ extract:
   --strip-extras        副画像や動画など、主画像以外のデータを捨てる
   --strip-metadata      表示に必要な情報以外のメタデータを除く
   --discard-provenance  C2PA の来歴情報を捨てる
-
-画像の種類(embed、capacity、probe make):
   --kind auto|photo|illustration|line-art
-                        既定は自動判定。種類に合わせて注意を表示し、SNS モードでは
-                        白や黒の多い画像のコントラストをわずかに下げて復元しやすくする
+                        画像の種類。既定は自動判定。種類に合わせて注意を表示する
 
 SNS モード(embed、capacity、probe make):
-  --profile standard|low-resolution   既定は自動(入るなら縮小に強い low-resolution)
+  --robust              色の変化が少し増えても、小さな縮小からの復元しやすさを優先する
   --max-edge <px>       長辺をこの長さまで縮小してから埋め込む
   --background <色>     透過画像に合成する背景色(例: #ffffff)
-  --headroom            画像の種類によらず、コントラストをはっきり下げて復元しやすくする
-  --no-headroom         コントラストを自動でも下げない
-  --no-simulate         埋め込み後の模擬変換(縮小と再圧縮の試験)を省く
 `
 
 const FILE_MODE_NOTES = [
@@ -105,7 +96,8 @@ const KIND_NAMES: Record<ImageKind, string> = {
   'line-art': '白黒の線画や文字',
 }
 
-const PROFILE_NAMES: Record<SnsProfile, string> = { standard: '標準', 'low-resolution': '低解像度向け' }
+/** 強さの段階の呼び名 */
+const strengthName = (strength: number) => ['弱い', '中くらい', '強い'][strength - 1]
 
 function print(line: string): void {
   process.stdout.write(`${line}\n`)
@@ -151,17 +143,17 @@ async function chooseMode(): Promise<Mode> {
   }
 }
 
-function snsOptions({ profile, maxEdge, background, headroom, kind }: SnsArgs & KindArgs): SnsImageOptions {
-  return { codec: sharpCodec, profile, maxEdge, background, headroom, kind }
+function snsOptions({ robust, maxEdge, background }: SnsArgs): SnsImageOptions {
+  return { codec: sharpCodec, robust, maxEdge, background }
 }
 
 function printKind(kind: ImageKind | null, chosen: ImageKind | undefined): void {
   if (kind !== null) print(`画像の種類: ${KIND_NAMES[kind]}${chosen === undefined ? '' : '(指定)'}`)
 }
 
-async function printSimulation(image: Uint8Array, embedded: Embedded): Promise<void> {
+function printSimulation(rows: SimulationRow[]): void {
   print('模擬変換(結果 / 訂正前の誤り率):')
-  for (const { name, result } of await simulate(image, embedded, sharpCodec)) {
+  for (const { name, result } of rows) {
     const verdict = result === null ? '試験できない' : result.recovered ? '復元できた  ' : '復元できない'
     print(`  ${verdict}  ${(result === null ? '' : percent(result.errorRate)).padStart(6)}  ${name}`)
   }
@@ -193,9 +185,9 @@ async function runEmbed(args: EmbedArgs): Promise<number> {
   const result = await embedSns(image, files, { passphrase, ...snsOptions(args) })
   await writeOutputFile(args.output, result.image)
   print(`出力: ${args.output}(${count(result.image.length)} バイト)`)
-  printKind(result.kind, args.kind)
-  print(`埋め込み量: ${count(result.stored)} / ${count(result.capacity)} バイト(${PROFILE_NAMES[result.profile]})`)
-  if (args.simulate) await printSimulation(result.image, result.embedded)
+  print(`埋め込み量: ${count(result.stored)} / ${count(result.capacity)} バイト`)
+  print(`変更の強さ: ${strengthName(result.strength)}`)
+  printSimulation(result.simulation)
   for (const line of [...result.notices, ...SNS_MODE_NOTES]) note(`注意: ${line}`)
   return 0
 }
@@ -237,14 +229,9 @@ async function runCapacity(args: CapacityArgs): Promise<number> {
   }
   try {
     const limits = await capacitySns(image, snsOptions(args))
-    // 背景の合成や縮小で、種類が変わることがある
-    if (limits.kind !== kind) print(`SNS モードでの種類: ${KIND_NAMES[limits.kind]}`)
-    for (const name of ['low-resolution', 'standard'] as const) {
-      const limit = limits[name]
-      if (args.profile !== undefined && args.profile !== name) continue
-      largest = Math.max(largest, limit)
-      print(`SNS モード(${PROFILE_NAMES[name]}): 最大 ${count(limit)} バイト${verdict(limit)}`)
-    }
+    largest = Math.max(largest, limits.capacity)
+    print(`SNS モード: 最大 ${count(limits.capacity)} バイト${verdict(limits.capacity)}`)
+    print(`  目立ちにくい目安: ${count(limits.recommended)} バイト`)
   } catch (error) {
     if (!(error instanceof StegoError)) throw error
     if (failure !== undefined) throw error
@@ -258,9 +245,9 @@ async function runProbeMake(args: ProbeMakeArgs): Promise<number> {
   checkJpegExtension(args.output)
   const result = await makeProbe(await readImageFile(args.image), snsOptions(args))
   await writeOutputFile(args.output, result.image)
-  print(`試験画像: ${args.output}(${PROFILE_NAMES[result.profile]}プロファイル)`)
-  printKind(result.kind, args.kind)
-  if (args.simulate) await printSimulation(result.image, result.embedded)
+  print(`試験画像: ${args.output}`)
+  print(`変更の強さ: ${strengthName(result.strength)}`)
+  printSimulation(result.simulation)
   for (const line of result.notices) note(`注意: ${line}`)
   note('この画像を投稿し、サイトから取得し直した画像を stego probe read で調べてください')
   note('サムネイル、通常表示、原寸、ダウンロードで結果が変わることがあります。別々に調べてください')
@@ -271,14 +258,14 @@ async function runProbeRead(path: string): Promise<number> {
   const image = await readImageFile(path)
   const report = await inspectProbe(image, sharpCodec)
   print(`画像: ${report.format} ${report.width}×${report.height}、${count(image.length)} バイト`)
-  if (report.profile === null) {
+  if (report.strength === null) {
     print('結果: 試験画像の埋め込みを検出できませんでした(試験画像ではないか、変換で失われています)')
     return 1
   }
-  print(`プロファイル: ${PROFILE_NAMES[report.profile]}`)
+  print(`変更の強さ: ${strengthName(report.strength)}`)
   print(`訂正前の誤り率: ${percent(report.errorRate)}`)
   print(`結果: ${report.recovered ? '復元できました' : '復元できませんでした'}`)
-  note('この結果は、試したプロファイルと取得方法についてだけ当てはまります')
+  note('この結果は、試した強さと取得方法についてだけ当てはまります')
   return report.recovered ? 0 : 1
 }
 

@@ -1,25 +1,22 @@
 /** 画面と Worker の間でやり取りする内容 */
-import type { CoverOptions, ImageKind, SnsProfile, StegoErrorCode, StegoFile } from '../core/stego.ts'
+import type { CoverOptions, ImageKind, StegoErrorCode, StegoFile } from '../core/stego.ts'
 
 export type Mode = 'file' | 'sns'
 
 export interface ImageSettings extends CoverOptions {
-  profile?: SnsProfile
+  robust?: boolean
   maxEdge?: number
   background?: [number, number, number]
-  /** 省略すると、画像の種類に応じて決める */
-  headroom?: boolean
-  /** 省略すると見分ける */
+  /** ファイルモードだけ。省略すると見分ける */
   kind?: ImageKind
 }
 
 export interface CapacityReport {
   capacity: number
-  /** SNS モードでは目安がないので、最大と同じ */
   recommended: number
   /** 選んだファイルの圧縮後のサイズ。ファイルがなければ null */
   stored: number | null
-  /** 見分けられなければ null */
+  /** SNS モードと、見分けられない場合は null */
   kind: ImageKind | null
 }
 
@@ -28,10 +25,10 @@ export interface EmbedReport {
   notices: string[]
   stored: number
   capacity: number
+  recommended: number
   /** SNS モードだけ。変換の名前と、復元できたか(試験できなければ null) */
   simulation: { name: string; recovered: boolean | null }[]
-  profile: SnsProfile | null
-  /** 見分けられなければ null */
+  /** SNS モードと、見分けられない場合は null */
   kind: ImageKind | null
 }
 

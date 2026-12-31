@@ -87,10 +87,9 @@ export function setUpEmbed(): void {
 
   /** 選んだ渡し方に関係する設定だけを読む */
   function settings(chosen: Mode): ImageSettings {
-    const kind = (byId<HTMLSelectElement>('kind').value as ImageKind | '') || undefined
     if (chosen === 'file') {
       return {
-        kind,
+        kind: (byId<HTMLSelectElement>('kind').value as ImageKind | '') || undefined,
         stripExtras: checked('strip-extras'),
         stripMetadata: checked('strip-metadata'),
         discardProvenance: checked('discard-provenance'),
@@ -99,13 +98,9 @@ export function setUpEmbed(): void {
     const edge = byId<HTMLInputElement>('max-edge')
     if (!edge.validity.valid) throw new RequestError('input', '長辺の縮小は、512 から 20000 までの整数で指定してください')
     const color = parseInt(byId<HTMLInputElement>('background').value.slice(1), 16)
-    const profile = byId<HTMLSelectElement>('profile').value as 'standard' | 'low-resolution' | ''
-    const contrast = byId<HTMLSelectElement>('headroom').value
     return {
-      kind,
-      profile: profile || undefined,
+      robust: checked('robust'),
       maxEdge: edge.value === '' ? undefined : edge.valueAsNumber,
-      headroom: contrast === '' ? undefined : contrast === 'lower',
       background: checked('use-background') ? [color >> 16, (color >> 8) & 255, color & 255] : undefined,
     }
   }
@@ -145,7 +140,7 @@ export function setUpEmbed(): void {
     clearResult()
     const chosen = mode()
     for (const group of document.querySelectorAll<HTMLElement>('#embed-details [data-for]')) {
-      group.hidden = group.dataset.for !== 'any' && group.dataset.for !== (chosen ?? 'file')
+      group.hidden = group.dataset.for !== (chosen ?? 'file')
     }
     if (photo === null) return
     describe(null)
@@ -220,7 +215,8 @@ export function setUpEmbed(): void {
       },
       async (request) => {
         const report = await client.request('embed', request)
-        describe({ ...report, recommended: Infinity })
+        const { capacity, recommended, stored, kind } = report
+        describe({ capacity, recommended, stored, kind })
         showResult(result, saved, request, report)
         // 表示を待つ間に中止できるように見えないよう、処理はここで終える
         void showOutput(report.image)

@@ -5,24 +5,24 @@ import { randomBytes, SALT_BYTES, secretStream, type Passphrase } from './crypto
 import { StegoError } from './errors.ts'
 import { embedElements, extractElements, maxStored, usedBits } from './file-mode.ts'
 import { checkBeforeDecoding, detectFormat, type ImageFormat } from './image-info.ts'
-import { classify, headroomFor, measureTraits, type ImageKind } from './image-kind.ts'
+import { classify, measureTraits, type ImageKind } from './image-kind.ts'
 import { isJpeg } from './jpeg/codec.ts'
 import { openJpegCover, readJpegElements } from './jpeg/cover.ts'
 import { isPng } from './png/codec.ts'
 import { openPngCover, readPngElements } from './png/cover.ts'
-import { buildFrame } from './sns/frame.ts'
-import type { ImageCodec, RgbaImage } from './sns/image.ts'
-import { LOW_RESOLUTION, STANDARD, type Profile } from './sns/qim.ts'
-import { measure, probeFrame, readProbe, type Embedded, type Measurement } from './sns/simulate.ts'
+import { buildFrame, FRAME_OVERHEAD, frameSizes } from './sns/frame.ts'
+import type { Grid } from './sns/grid.ts'
+import type { ImageCodec, RgbaImage, Transform } from './sns/image.ts'
+import { measure, probeFrame, readProbe, simulate, TRANSFORMS, type Measurement, type SimulationRow } from './sns/simulate.ts'
 import {
-  addHeadroom,
   demodulate,
   embedFrame,
   flatten,
   limitEdge,
+  MIN_EDGE,
   openCandidates,
-  snsCapacity,
   snsGrid,
+  STEPS,
 } from './sns/sns-mode.ts'
 import type { StcRunner } from './stc.ts'
 
@@ -33,7 +33,7 @@ export { StegoError, type StegoErrorCode } from './errors.ts'
 export type { ImageKind } from './image-kind.ts'
 export type { ImageCodec, RgbaImage } from './sns/image.ts'
 export type { StcRunner } from './stc.ts'
-export { simulate, type Embedded, type SimulationRow } from './sns/simulate.ts'
+export type { SimulationRow } from './sns/simulate.ts'
 
 /** コンテナの管理情報: 個数 2 B、名前長 2 B、名前 1 B 以上、サイズ 4 B */
 const MIN_CONTAINER = 9
@@ -75,6 +75,8 @@ export interface EmbedResult {
   /** 圧縮後のコンテナのバイト数と、その上限 */
   stored: number
   capacity: number
+  /** 変更が目立ちにくい目安 */
+  recommended: number
 }
 
 export interface CapacityResult {
@@ -108,8 +110,11 @@ export function capacity(image: Uint8Array, options: CoverOptions = {}): Capacit
   const cover = openCover(image, options)
   const largest = maxStored(cover)
   const limit = largest < MIN_CONTAINER ? 0 : largest
-  const recommended = Math.max(0, Math.floor((cover.bitNotice - usedBits(0)) / 8))
-  return { capacity: limit, recommended: Math.min(limit, recommended), notices: cover.notices }
+  return { capacity: limit, recommended: recommendedFor(cover, limit), notices: cover.notices }
+}
+
+function recommendedFor(cover: Cover, limit: number): number {
+  return Math.min(limit, Math.max(0, Math.floor((cover.bitNotice - usedBits(0)) / 8)))
 }
 
 export async function embed(image: Uint8Array, files: StegoFile[], options: EmbedOptions): Promise<EmbedResult> {
@@ -132,7 +137,7 @@ export async function embed(image: Uint8Array, files: StegoFile[], options: Embe
   if (usedBits(stored) > cover.bitNotice) {
     notices.push('埋め込み量が多めです。画質の変化とファイルサイズの増加が目立ちやすくなります')
   }
-  return { image: output, notices, stored, capacity: limit }
+  return { image: output, notices, stored, capacity: limit, recommended: recommendedFor(cover, limit) }
 }
 
 /** 書き出す内容から実際に取り出し、入力と一致することを確かめる */
@@ -207,26 +212,15 @@ export async function identify(image: Uint8Array, codec: ImageCodec): Promise<Im
 
 // ---- SNS モード ----
 
-export type SnsProfile = 'standard' | 'low-resolution'
-
-const SNS_PROFILES: Record<SnsProfile, Profile> = { standard: STANDARD, 'low-resolution': LOW_RESOLUTION }
-
 export interface SnsImageOptions {
   codec: ImageCodec
-  /** 省略すると、入るなら低解像度向け、入らなければ標準を使う */
-  profile?: SnsProfile
+  /** 色の変化が増えても、復元しやすさを優先する */
+  robust?: boolean
   /** 長辺をこの長さまで縮小する */
   maxEdge?: number
   /** 透過画像に合成する背景色 */
   background?: readonly [number, number, number]
-  /** true なら輝度を 16〜239 に圧縮し、false なら何もしない。省略すると、画像の種類に応じて決める */
-  headroom?: boolean
-  /** 画像の種類。省略すると見分ける */
-  kind?: ImageKind
 }
-
-/** `headroom: true` のときに両端に空ける幅 */
-const MANUAL_HEADROOM = 16
 
 export interface SnsEmbedOptions extends SnsImageOptions {
   passphrase: Passphrase
@@ -235,126 +229,124 @@ export interface SnsEmbedOptions extends SnsImageOptions {
 interface SnsOutput {
   image: Uint8Array
   notices: string[]
-  profile: SnsProfile
-  /** `simulate` に渡す、埋め込んだ内容の控え */
-  embedded: Embedded
-  kind: ImageKind
+  /** 使った強さの段階。1 が最も弱く、画像の変化が小さい */
+  strength: number
+  /** 縮小と再圧縮を模した変換の後に、復元できたか */
+  simulation: SimulationRow[]
 }
 
 export type SnsEmbedResult = EmbedResult & SnsOutput
 
-/** 埋め込む直前の画素と、そこまでに行ったこと */
-interface Prepared {
-  pixels: RgbaImage
-  kind: ImageKind
-  notices: string[]
-}
-
-/** 画像の種類に合わせて、変更の余地を作る */
-function prepare(image: RgbaImage, { headroom, kind: chosen }: SnsImageOptions): Prepared {
-  const traits = measureTraits(image)
-  const kind = chosen ?? classify(traits)
-  const automatic = headroom === undefined ? headroomFor(kind, traits) : 0
-  const pixels = addHeadroom(image, headroom === true ? MANUAL_HEADROOM : automatic)
-  const notices =
-    automatic === 0 ? [] : ['白や黒の部分が多い画像なので、復元しやすいようにコントラストをわずかに下げました。避けるには --no-headroom を指定してください']
-  return { pixels, kind, notices }
-}
-
-async function openSnsImage(input: Uint8Array, options: SnsImageOptions): Promise<RgbaImage> {
+async function openSnsImage(input: Uint8Array, options: SnsImageOptions): Promise<{ pixels: RgbaImage; grid: Grid; sizes: number[] }> {
   let pixels = flatten(await decodePixels(input, ['PNG', 'JPEG'], options.codec), options.background)
   if (options.maxEdge !== undefined) pixels = limitEdge(pixels, options.maxEdge)
-  return pixels
+  const grid = snsGrid(pixels)
+  const sizes = grid === null ? [] : frameSizes(grid)
+  if (grid === null || sizes.length === 0) {
+    throw new StegoError('capacity', `画像が小さすぎるか細長すぎます(長辺が ${MIN_EDGE}px 以上必要)`)
+  }
+  return { pixels, grid, sizes }
 }
 
-function chooseProfile(image: RgbaImage, stored: number, requested?: SnsProfile): SnsProfile {
-  const names: SnsProfile[] = requested === undefined ? ['low-resolution', 'standard'] : [requested]
-  const limits = names.map((name) => snsCapacity(image, SNS_PROFILES[name]))
-  const fits = limits.findIndex((limit) => stored <= limit)
-  if (fits >= 0) return names[fits]
-  const largest = Math.max(...limits)
-  if (largest >= MIN_CONTAINER) throw doesNotFit(stored, largest)
-  const edge = Math.min(...names.map((name) => SNS_PROFILES[name].longBlocks * 8))
-  throw new StegoError('capacity', `画像が小さすぎるか細長すぎます(長辺が ${edge}px 以上必要)`)
+/** 強さの段階の選び方。`steps` を弱いほうから試し、`isRequired` の変換すべてに耐えたところで止める */
+interface Policy {
+  steps: number[]
+  isRequired: (transform: Transform) => boolean
 }
 
-/** フレームを埋め込んで JPEG にし、変換なしで読み戻せることまで確かめる */
+const NATURAL: Policy = { steps: STEPS.slice(0, 2), isRequired: ({ maxEdge = Infinity }) => maxEdge >= 1080 }
+const ROBUST: Policy = { steps: STEPS.slice(1), isRequired: () => true }
+
+/** 画像の変化をできるだけ抑えながら、縮小と再圧縮に耐える強さでフレームを埋め込み、JPEG にする */
 async function writeSns(
-  { pixels, kind, notices: preparation }: Prepared,
-  name: SnsProfile,
-  codec: ImageCodec,
-  makeFrame: (profile: Profile, grid: Embedded['grid']) => Uint8Array | Promise<Uint8Array>,
+  pixels: RgbaImage,
+  grid: Grid,
+  frameFor: (step: number) => Uint8Array,
+  { codec, robust = false }: SnsImageOptions,
 ): Promise<SnsOutput> {
-  const profile = SNS_PROFILES[name]
-  const grid = snsGrid(pixels, profile)
-  if (grid === null) throw new RangeError('SNS: 格子を作れない')
-  const embedded = { profile, grid, frame: await makeFrame(profile, grid) }
-  const image = await codec.encodeJpeg(embedFrame(pixels, embedded))
-  if (!measure(await codec.decode(image), embedded).recovered) {
-    throw new StegoError(
-      'capacity',
-      'この画像には安定して埋め込めません。白や黒で塗りつぶされた部分が多い場合は --headroom を試してください',
-    )
+  const { steps, isRequired } = robust ? ROBUST : NATURAL
+  for (const step of steps) {
+    const embedded = { grid, step, frame: frameFor(step) }
+    const image = await codec.encodeJpeg(embedFrame(pixels, embedded))
+    if (!measure(await codec.decode(image), embedded).recovered) continue
+    const isLast = step === steps.at(-1)
+    const simulation = await simulate(image, embedded, codec, isLast ? undefined : isRequired)
+    if (simulation === null) continue
+
+    const notices = ['EXIF、カラープロファイル、来歴情報、HDR のゲインマップなどは出力に含まれません']
+    if (simulation[0].result?.recovered === false) {
+      notices.push('この画像では、縮小しなくても再圧縮だけで復元できなくなります。もっと大きい画像を使うか、内容を減らしてください')
+    } else if (!robust && simulation.some(({ result }) => result?.recovered === false)) {
+      notices.push('小さく縮小されると復元できないことがあります。色の変化が少し増えてもよければ、--robust で復元しやすくできます')
+    }
+    if (TRANSFORMS.some(({ transform }, i) => simulation[i].result === null && isRequired(transform))) {
+      notices.push('この環境では試せない変換があり、強さはその結果を除いて選びました')
+    }
+    if (image.length > POST_SIZE_NOTICE) {
+      notices.push('出力が 2 MB を超えています。投稿先の制限に触れる場合は --max-edge で縮小してください')
+    }
+    return { image, notices, strength: STEPS.indexOf(step) + 1, simulation }
   }
-  const notices = [...preparation, 'EXIF、カラープロファイル、来歴情報、HDR のゲインマップなどは出力に含まれません']
-  if (image.length > POST_SIZE_NOTICE) {
-    notices.push('出力が 2 MB を超えています。投稿先の制限に触れる場合は --max-edge で縮小してください')
-  }
-  return { image, notices, profile: name, embedded, kind }
+  throw new StegoError('capacity', 'この画像には安定して埋め込めません。内容を減らすか、別の画像を使ってください')
 }
 
-/** 再エンコードされても復元できるように、画像の低周波成分へ埋め込む。出力は常に JPEG */
+/** 再エンコードされても復元できるように、画像の青黄の色差へ埋め込む。出力は常に JPEG */
 export async function embedSns(image: Uint8Array, files: StegoFile[], options: SnsEmbedOptions): Promise<SnsEmbedResult> {
   const packed = packContainer(files)
   const stored = packed.stored.length
-  const pixels = await openSnsImage(image, options)
-  const name = chooseProfile(pixels, stored, options.profile)
-  const output = await writeSns(prepare(pixels, options), name, options.codec, (profile, grid) =>
-    buildFrame(profile, grid, packed, options.passphrase, randomBytes(SALT_BYTES)),
-  )
+  const { pixels, grid, sizes } = await openSnsImage(image, options)
+  const limits = snsLimits(grid, sizes)
+  const size = sizes.find((candidate) => stored <= candidate - FRAME_OVERHEAD)
+  if (size === undefined) throw doesNotFit(stored, limits.capacity)
+  const frame = await buildFrame(grid, size, packed, options.passphrase, randomBytes(SALT_BYTES))
+  const output = await writeSns(pixels, grid, () => frame, options)
   await verify(output.image, files, { passphrase: options.passphrase, codec: options.codec })
-
-  if (name === 'standard' && options.profile === undefined) {
-    output.notices.push('内容が多いため標準プロファイルを使いました。小さく縮小されると復元できないことがあります')
-  }
-  return { ...output, stored, capacity: snsCapacity(pixels, SNS_PROFILES[name]) }
+  if (stored > limits.recommended) output.notices.push('内容が多めです。色の変化が目立ちやすくなります')
+  return { ...output, stored, ...limits }
 }
 
-export interface SnsCapacity extends Record<SnsProfile, number> {
-  /** 埋め込むときに使う種類。背景の合成と縮小の後の画像で決まる */
-  kind: ImageKind
+export interface SnsCapacity {
+  /** 格納できるコンテナ(圧縮後)の最大バイト数 */
+  capacity: number
+  /** これを超えると、色の変化が目立ちやすくなる注意を表示するバイト数 */
+  recommended: number
 }
 
-/** SNS モードで格納できるコンテナ(圧縮後)の最大バイト数。使えないプロファイルは 0 */
+/** 変化の量は、ブロックあたりの符号のビット数で決まる。8 ビットまでを目立ちにくい目安とする */
+function snsLimits({ columns, rows }: Grid, sizes: number[]): SnsCapacity {
+  const natural = sizes.filter((size) => size * 16 <= columns * rows * 8)
+  const container = (size: number | undefined) => (size === undefined ? 0 : size - FRAME_OVERHEAD)
+  return { capacity: container(sizes.at(-1)), recommended: container(natural.at(-1)) }
+}
+
 export async function capacitySns(image: Uint8Array, options: SnsImageOptions): Promise<SnsCapacity> {
-  const pixels = await openSnsImage(image, options)
-  return {
-    kind: options.kind ?? classify(measureTraits(pixels)),
-    standard: Math.max(0, snsCapacity(pixels, STANDARD)),
-    'low-resolution': Math.max(0, snsCapacity(pixels, LOW_RESOLUTION)),
-  }
+  const { grid, sizes } = await openSnsImage(image, options)
+  return snsLimits(grid, sizes)
 }
 
-/** 投稿先で復元できるかを調べる試験画像を作る。既定は低解像度向け */
+/** 試験画像に入れるフレームの長さ。短文を入れた場合に近い */
+const PROBE_SIZE = 192
+
+/** 投稿先で復元できるかを調べる試験画像を作る */
 export async function makeProbe(image: Uint8Array, options: SnsImageOptions): Promise<SnsOutput> {
-  const pixels = await openSnsImage(image, options)
-  const name = chooseProfile(pixels, MIN_CONTAINER, options.profile)
-  return writeSns(prepare(pixels, options), name, options.codec, probeFrame)
+  const { pixels, grid, sizes } = await openSnsImage(image, options)
+  const size = Math.min(PROBE_SIZE, sizes.at(-1)!)
+  return writeSns(pixels, grid, (step) => probeFrame(grid, size, step), options)
 }
 
 export interface ProbeReport extends Measurement {
   format: ImageFormat
   width: number
   height: number
-  /** 試験画像と認められなければ null。その場合の誤り率に意味はない */
-  profile: SnsProfile | null
+  /** 強さの段階。試験画像と認められなければ null で、その場合の誤り率に意味はない */
+  strength: number | null
 }
 
 export async function inspectProbe(image: Uint8Array, codec: ImageCodec): Promise<ProbeReport> {
   const pixels = await decodeForReading(image, codec)
   const base = { format: detectFormat(image)!, width: pixels.width, height: pixels.height }
   const reading = readProbe(pixels)
-  if (reading === null) return { ...base, profile: null, recovered: false, errorRate: 0.5 }
-  const profile = reading.profile === STANDARD ? 'standard' : 'low-resolution'
-  return { ...base, profile, recovered: reading.recovered, errorRate: reading.errorRate }
+  if (reading === null) return { ...base, strength: null, recovered: false, errorRate: 0.5 }
+  const { step, recovered, errorRate } = reading
+  return { ...base, strength: STEPS.indexOf(step) + 1, recovered, errorRate }
 }

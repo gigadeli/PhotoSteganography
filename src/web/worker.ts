@@ -6,14 +6,12 @@ import {
   embedSns,
   extract,
   identify,
-  simulate,
   StegoError,
   storedSize,
-  type SnsImageOptions,
   type StegoFile,
 } from '../core/stego.ts'
 import { browserCodec } from './browser-codec.ts'
-import type { CapacityReport, EmbedReport, ImageSettings, Method, Reply, Requests, Responses } from './protocol.ts'
+import type { CapacityReport, EmbedReport, Method, Reply, Requests, Responses } from './protocol.ts'
 import { WebStcPool } from './stc-pool.ts'
 
 const MAX_FILES_BYTES = 256 * 1024 ** 2
@@ -30,8 +28,6 @@ async function readFiles(files: File[]): Promise<StegoFile[]> {
   return Promise.all(files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) })))
 }
 
-const snsOptions = (settings: ImageSettings): SnsImageOptions => ({ ...settings, codec: browserCodec })
-
 async function measureCapacity({ image, files, mode, settings }: Requests['capacity']): Promise<CapacityReport> {
   const bytes = await readImage(image)
   const stored = files.length === 0 ? null : storedSize(await readFiles(files))
@@ -40,9 +36,7 @@ async function measureCapacity({ image, files, mode, settings }: Requests['capac
     const kind = settings.kind ?? (await identify(bytes, browserCodec))
     return { capacity: limit, recommended, stored, kind }
   }
-  const { kind, ...limits } = await capacitySns(bytes, snsOptions(settings))
-  const limit = settings.profile === undefined ? Math.max(...Object.values(limits)) : limits[settings.profile]
-  return { capacity: limit, recommended: limit, stored, kind }
+  return { ...(await capacitySns(bytes, { ...settings, codec: browserCodec })), stored, kind: null }
 }
 
 async function embedFiles(request: Requests['embed']): Promise<EmbedReport> {
@@ -53,14 +47,13 @@ async function embedFiles(request: Requests['embed']): Promise<EmbedReport> {
     const kind = settings.kind ?? (await identify(image, browserCodec))
     const stc = new WebStcPool()
     try {
-      return { ...(await embed(image, files, { ...settings, kind, passphrase, stc })), simulation: [], profile: null, kind }
+      return { ...(await embed(image, files, { ...settings, kind, passphrase, stc })), simulation: [], kind }
     } finally {
       stc.close()
     }
   }
-  const { embedded, ...result } = await embedSns(image, files, { ...snsOptions(settings), passphrase })
-  const rows = await simulate(result.image, embedded, browserCodec)
-  return { ...result, simulation: rows.map((row) => ({ name: row.name, recovered: row.result?.recovered ?? null })) }
+  const { simulation, ...output } = await embedSns(image, files, { ...settings, passphrase, codec: browserCodec })
+  return { ...output, simulation: simulation.map(({ name, result }) => ({ name, recovered: result?.recovered ?? null })), kind: null }
 }
 
 const handlers: { [M in Method]: (request: Requests[M]) => Promise<Responses[M]> } = {

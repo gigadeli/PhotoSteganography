@@ -3,10 +3,10 @@ import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 import { sharpCodec as codec } from '../src/cli/sharp-codec.ts'
 import { concat } from '../src/core/bytes.ts'
-import { classify, headroomFor, measureTraits, type ImageKind } from '../src/core/image-kind.ts'
+import { classify, measureTraits, type ImageKind } from '../src/core/image-kind.ts'
 import { decodePixels, parsePng, PNG_SIGNATURE } from '../src/core/png/codec.ts'
 import { openPngCover } from '../src/core/png/cover.ts'
-import { capacity, capacitySns, embed, embedSns, extract, identify } from '../src/core/stego.ts'
+import { capacity, embed, embedSns, extract, identify } from '../src/core/stego.ts'
 import { randomData, rawChunk, samplePng, scene } from './helpers.ts'
 
 const svg = (body: string, width = 1200, height = 900) =>
@@ -69,61 +69,25 @@ describe('画像の種類', () => {
     expect(kinds[0]).not.toBe('line-art')
   })
 
-  it('SNS モードの容量に添える種類は、埋め込むときの種類と一致する', async () => {
-    // 透明な地に黒い帯。白い背景なら線画、色のある背景ならイラストになる
-    const bands = svg('<g fill="#000"><rect y="100" width="1200" height="60"/><rect y="500" width="1200" height="60"/><rect x="300" width="40" height="900"/></g>')
-    const image = await sharp(bands).png().toBuffer()
-    const kinds: ImageKind[] = []
-    for (const options of [{ background: [255, 255, 255] as const }, { background: [200, 40, 40] as const }, { background: [255, 255, 255] as const, maxEdge: 700 }]) {
-      const { kind } = await capacitySns(image, { codec, ...options })
-      expect((await embedSns(image, [{ name: 'a', data: randomData(50) }], { passphrase: null, codec, ...options })).kind).toBe(kind)
-      kinds.push(kind)
-    }
-    expect(kinds.slice(0, 2)).toEqual(['line-art', 'illustration'])
-  })
-
   it('復号できない画像では null を返し、例外にしない', async () => {
     expect(await identify(new Uint8Array(100), codec)).toBeNull()
-  })
-
-  it('明るさの余地は、線画と、白や黒の多いイラストにだけ作る', () => {
-    const traits = { flat: 0.9, sharp: 0.3, gray: 0.5, colors: 9 }
-    expect(headroomFor('line-art', { ...traits, clipped: 0.9 })).toBe(12)
-    expect(headroomFor('illustration', { ...traits, clipped: 0.4 })).toBe(8)
-    expect(headroomFor('illustration', { ...traits, clipped: 0.05 })).toBe(0)
-    expect(headroomFor('photo', { ...traits, clipped: 0.3 })).toBe(0)
-    expect(headroomFor('photo', { ...traits, clipped: 0.7 })).toBe(8)
   })
 })
 
 describe('種類に応じた処理', () => {
   const files = [{ name: 'a', data: randomData(200, 3) }]
 
-  it('SNS モードは、線画を自動で調整し、縮小しても復元できる。写真は調整しない', async () => {
-    const drawn = await embedSns(await png(lineArt), files, { passphrase: null, codec })
-    expect(drawn.kind).toBe('line-art')
-    expect(drawn.notices.join()).toContain('コントラスト')
-    for (const maxEdge of [1080, 720]) {
-      const posted = await codec.transform(drawn.image, { maxEdge, format: 'jpeg', quality: 60 })
-      expect(await extract(posted, { passphrase: null, codec })).toEqual(files)
+  it('SNS モードは、線画、イラスト、写真のどれでも、明るさを保ったまま縮小に耐える', async () => {
+    const short = [{ name: 'a', data: randomData(60, 3) }]
+    for (const image of [await png(lineArt), await png(illustration), await photo()]) {
+      const { image: output } = await embedSns(image, short, { passphrase: null, codec, robust: true })
+      for (const maxEdge of [1080, 720]) {
+        const posted = await codec.transform(output, { maxEdge, format: 'jpeg', quality: 70 })
+        expect(await extract(posted, { passphrase: null, codec })).toEqual(short)
+      }
+      const mean = async (bytes: Uint8Array) => (await sharp(bytes).grayscale().stats()).channels[0].mean
+      expect(Math.abs((await mean(output)) - (await mean(image)))).toBeLessThan(1)
     }
-    const { kind, notices } = await embedSns(await photo(), files, { passphrase: null, codec })
-    expect(kind).toBe('photo')
-    expect(notices.join()).not.toContain('コントラスト')
-  })
-
-  it('SNS モードの調整は、利用者の指定を優先する', async () => {
-    const image = await png(lineArt)
-    /** 白地の明るさ */
-    const white = async (options: object) => {
-      const { image: output } = await embedSns(image, files, { passphrase: null, codec, ...options })
-      const { channels } = await sharp(output).extract({ left: 0, top: 0, width: 1200, height: 60 }).stats()
-      return channels[0].mean
-    }
-    const [none, auto, strong, asPhoto] = [await white({ headroom: false }), await white({}), await white({ headroom: true }), await white({ kind: 'illustration' })]
-    expect(none).toBeGreaterThan(auto)
-    expect(asPhoto).toBeGreaterThan(auto)
-    expect(auto).toBeGreaterThan(strong)
   })
 
   it('ファイルモードは、べた塗りの中をほとんど変えない', async () => {

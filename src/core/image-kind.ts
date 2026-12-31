@@ -91,13 +91,3 @@ export function classify({ flat, sharp, gray, clipped, colors }: ImageTraits): I
   if (flat >= 0.6 && (sharp >= 0.15 || (sharp >= 0.1 && few))) return 'illustration'
   return 'photo'
 }
-
-/**
- * SNS モードで、白と黒の端から空けておく明るさの幅。0 なら何もしない。
- * 端に張り付いた画素は動かせず、変更が打ち切られて復元できなくなる。
- */
-export function headroomFor(kind: ImageKind, { clipped }: ImageTraits): number {
-  if (kind === 'line-art') return 12
-  // 写真は白飛びや黒つぶれが多少あっても復元できたので、大半を占める場合に限る
-  return clipped >= (kind === 'illustration' ? 0.15 : 0.5) ? 8 : 0
-}

@@ -45,7 +45,7 @@
             </label>
             <label class="choice">
               <input type="radio" name="mode" value="sns" />
-              <span><strong>SNS に投稿する</strong><span>縮小や再圧縮に耐えますが、入るのは 1 KB 前後です。出力は JPEG になります</span></span>
+              <span><strong>SNS に投稿する</strong><span>縮小や再圧縮に耐えますが、入るのは短いテキスト(数百バイト)だけです。出力は JPEG になります</span></span>
             </label>
           </fieldset>
 
@@ -77,7 +77,7 @@
 
           <details class="field" id="embed-details">
             <summary>詳細設定</summary>
-            <div data-for="any">
+            <div data-for="file">
               <label>画像の種類
                 <select id="kind">
                   <option value="">自動で見分ける</option>
@@ -86,28 +86,13 @@
                   <option value="line-art">白黒の線画や文字</option>
                 </select>
               </label>
-            </div>
-            <div data-for="file">
               <label class="check"><input type="checkbox" id="strip-extras" />主画像以外(副画像、動画、HDR 情報)を捨てる</label>
               <label class="check"><input type="checkbox" id="strip-metadata" />位置情報などのメタデータを除く</label>
               <label class="check"><input type="checkbox" id="discard-provenance" />C2PA の来歴情報を捨てる</label>
             </div>
             <div data-for="sns" hidden>
-              <label>耐性と容量
-                <select id="profile">
-                  <option value="">自動(入るなら耐性を優先)</option>
-                  <option value="low-resolution">耐性を優先</option>
-                  <option value="standard">容量を優先</option>
-                </select>
-              </label>
+              <label class="check"><input type="checkbox" id="robust" />復元しやすさを優先する(色の変化が少し増えます)</label>
               <label>長辺を縮小する(px)<input type="number" id="max-edge" min="512" max="20000" step="1" inputmode="numeric" placeholder="縮小しない" /></label>
-              <label>コントラスト
-                <select id="headroom">
-                  <option value="">自動(白や黒の多い画像だけ、わずかに下げる)</option>
-                  <option value="keep">変えない</option>
-                  <option value="lower">はっきり下げて、復元しやすくする</option>
-                </select>
-              </label>
               <label class="check"><input type="checkbox" id="use-background" />透過部分をこの色で塗る<input type="color" id="background" value="#ffffff" aria-label="背景色" /></label>
             </div>
           </details>

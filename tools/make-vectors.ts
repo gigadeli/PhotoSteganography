@@ -16,8 +16,7 @@ import { embedElements } from '../src/core/file-mode.ts'
 import { openJpegCover } from '../src/core/jpeg/cover.ts'
 import { openPngCover } from '../src/core/png/cover.ts'
 import { buildFrame } from '../src/core/sns/frame.ts'
-import { LOW_RESOLUTION, STANDARD } from '../src/core/sns/qim.ts'
-import { embedFrame, snsGrid } from '../src/core/sns/sns-mode.ts'
+import { embedFrame, snsGrid, STEPS } from '../src/core/sns/sns-mode.ts'
 import { randomData, samplePng, scene } from '../test/helpers.ts'
 import { describeFile, describeSns } from '../test/vectors.ts'
 
@@ -62,13 +61,13 @@ for (const [i, { image, source, files, passphrase }] of fileCases.entries()) {
 }
 
 const sns = []
-for (const [i, profile] of [STANDARD, LOW_RESOLUTION].entries()) {
-  const image = `sns-${profile.id}.jpg`
+for (const [i, size] of [128, 256].entries()) {
+  const image = `sns-${size}.jpg`
   const passphrase = i === 0 ? 'SNS の鍵' : null
   const pixels = await sharpCodec.decode(await photo(768, 512))
-  const grid = snsGrid(pixels, profile)!
-  const frame = await buildFrame(profile, grid, packContainer([memo]), passphrase, salt(10 + i))
-  const output = await sharpCodec.encodeJpeg(embedFrame(pixels, { profile, grid, frame }))
+  const grid = snsGrid(pixels)!
+  const frame = await buildFrame(grid, size, packContainer([memo]), passphrase, salt(10 + i))
+  const output = await sharpCodec.encodeJpeg(embedFrame(pixels, { grid, step: STEPS[i], frame }))
   writeFileSync(path.join(folder, image), output)
   sns.push({ image, passphrase, ...(await describeSns(output, passphrase, sharpCodec)) })
 }

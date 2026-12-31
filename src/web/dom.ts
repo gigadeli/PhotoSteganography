@@ -32,8 +32,7 @@ const OPTION_LABELS: Record<string, string> = {
   '--strip-metadata': 'メタデータを除く',
   '--discard-provenance': 'C2PA の来歴情報を捨てる',
   '--background': '透過部分をこの色で塗る',
-  '--headroom': 'コントラスト: はっきり下げる',
-  '--no-headroom': 'コントラスト: 変えない',
+  '--robust': '復元しやすさを優先する',
   '--max-edge': '長辺を縮小する',
 }
 

@@ -1,8 +1,8 @@
 /**
- * 画像の種類の判定と、種類に応じた SNS モードの処理を、手元の画像で測り直す。
+ * 画像の種類の判定と、SNS モードの復元率を、手元の画像で測り直す。
  *
  *     node tools/measure-kinds.ts <フォルダー>          種類の判定と、もとになる値
- *     node tools/measure-kinds.ts <フォルダー> --sns    自動処理の有無ごとの復元率(時間がかかる)
+ *     node tools/measure-kinds.ts <フォルダー> --sns    SNS モードの強さと復元枚数(時間がかかる)
  *
  * フォルダーの下の photo、illustration、line-art を正解とみなす。しきい値を変えたら測り直すこと。
  */
@@ -12,7 +12,7 @@ import { sharpCodec as codec } from '../src/cli/sharp-codec.ts'
 import { classify, measureTraits } from '../src/core/image-kind.ts'
 import { TRANSFORMS } from '../src/core/sns/simulate.ts'
 import { flatten } from '../src/core/sns/sns-mode.ts'
-import { embedSns, simulate, type SnsProfile } from '../src/core/stego.ts'
+import { embedSns } from '../src/core/stego.ts'
 
 const [folder, mode] = process.argv.slice(2)
 if (folder === undefined) throw new Error('画像のフォルダーを指定してください')
@@ -36,21 +36,19 @@ if (mode !== '--sns') {
   }
   console.table(counts)
 } else {
-  const files = [{ name: 'a', data: crypto.getRandomValues(new Uint8Array(200)) }]
   const totals: Record<string, Record<string, number>> = {}
-  for (const { name, bytes } of images) {
-    for (const profile of ['low-resolution', 'standard'] as SnsProfile[]) {
-      for (const headroom of [false, undefined]) {
-        const options = { passphrase: null, codec, profile, headroom, maxEdge: 2400, background: [255, 255, 255] as const }
-        const { image, embedded, kind } = await embedSns(bytes, files, options)
-        const row = (totals[`${kind} ${profile} ${headroom === undefined ? '自動' : 'なし'}`] ??= { 枚数: 0 })
+  for (const { expected, name, bytes } of images) {
+    for (const size of [60, 200]) {
+      const files = [{ name: 'a.txt', data: crypto.getRandomValues(new Uint8Array(size)) }]
+      for (const robust of [false, true]) {
+        const row = (totals[`${expected} ${size} B ${robust ? '復元を優先' : '既定'}`] ??= { 枚数: 0, 強さの平均: 0 })
+        const { strength, simulation } = await embedSns(bytes, files, { passphrase: null, codec, robust, maxEdge: 2400, background: [255, 255, 255] })
         row.枚数++
-        for (const { name: transform, result } of await simulate(image, embedded, codec)) {
-          row[transform] = (row[transform] ?? 0) + (result?.recovered ? 1 : 0)
-        }
+        row.強さの平均 += (strength - row.強さの平均) / row.枚数
+        for (const { name: transform, result } of simulation) row[transform] = (row[transform] ?? 0) + (result?.recovered ? 1 : 0)
       }
     }
     console.error(name)
   }
-  console.table(totals, ['枚数', ...TRANSFORMS.map((t) => t.name)])
+  console.table(totals, ['枚数', '強さの平均', ...TRANSFORMS.map((t) => t.name)])
 }

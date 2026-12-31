@@ -7,9 +7,9 @@ import { readJpegElements } from '../src/core/jpeg/cover.ts'
 import { HEADER_ELEMENTS, keyedPositions, saltPositions } from '../src/core/layout.ts'
 import { isPng } from '../src/core/png/codec.ts'
 import { readPngElements } from '../src/core/png/cover.ts'
-import { convEncode } from '../src/core/sns/conv.ts'
+import { codedLength, convEncode } from '../src/core/sns/conv.ts'
 import type { ImageCodec } from '../src/core/sns/image.ts'
-import { placement } from '../src/core/sns/qim.ts'
+import { Projection } from '../src/core/sns/projection.ts'
 import { demodulate, openCandidates } from '../src/core/sns/sns-mode.ts'
 import { segments, stcExtract } from '../src/core/stc.ts'
 
@@ -60,17 +60,17 @@ export async function describeFile(image: Uint8Array, passphrase: Passphrase) {
 }
 
 export async function describeSns(image: Uint8Array, passphrase: Passphrase, codec: ImageCodec) {
-  const [best] = demodulate(await codec.decode(image))
-  const { profile, grid, frame } = best
-  const { dither, order } = placement(profile, grid)
+  const [best] = [...demodulate(await codec.decode(image))]
+  const { grid, frame } = best
+  const { coefficients, dither, order } = new Projection(grid, codedLength(frame.length * 8))
   return {
-    profile: profile.id,
     columns: grid.columns,
     rows: grid.rows,
+    coefficients,
     /** Stream の u32 に戻したディザ */
-    dither: await sha256(Uint32Array.from(dither, (d) => Math.round((d / profile.step) * 4294967296))),
+    dither: await sha256(Uint32Array.from(dither, (d) => d * 4294967296)),
     order: await sha256(order),
-    layoutKey: hex(publicKey('sns-layout', Uint8Array.of(profile.id, grid.columns, 0, grid.rows, 0))),
+    layoutKey: hex(publicKey('sns-layout', Uint8Array.of(grid.columns, 0, grid.rows, 0, coefficients))),
     frame: hex(frame),
     code: await sha256(convEncode(toBits(frame))),
     files: await describeFiles(await openCandidates([best], passphrase)),

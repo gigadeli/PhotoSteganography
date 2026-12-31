@@ -1,48 +1,50 @@
-import { fromBits, toBits } from '../bytes.ts'
+import { equal, fromBits, toBits } from '../bytes.ts'
 import type { StegoFile } from '../container.ts'
 import type { Passphrase } from '../crypto.ts'
 import { noData, StegoError } from '../errors.ts'
 import { codedLength, convEncode, viterbi } from './conv.ts'
-import { frameCapacity, frameLength, openFrame } from './frame.ts'
+import { frameSizes, hasValidChecksum, openFrame } from './frame.ts'
 import { gridFor, lowCoefficients, planeFromCoefficients, resizePlane, type Grid } from './grid.ts'
 import type { RgbaImage } from './image.ts'
-import {
-  gatherSoft,
-  LOW_RESOLUTION,
-  placement,
-  quantizeShift,
-  softValues,
-  spread,
-  STANDARD,
-  type Placement,
-  type Profile,
-} from './qim.ts'
+import { MAX_COEFFICIENTS, Projection } from './projection.ts'
 
-const PROFILES = [LOW_RESOLUTION, STANDARD]
+/** 強さの段階。QIM の格子の周期で表し、大きいほど再圧縮に強いが、色の変化も大きい */
+export const STEPS = [18, 24, 32]
 
-/** 縮小で失われる分を補うために、埋め込みを繰り返す回数 */
+/** 長辺がこれより短い画像には埋め込まない */
+export const MIN_EDGE = 512
+
+/** 縮小、丸め、打ち切りで失われる分を補うために、埋め込みを繰り返す回数 */
 const PASSES = 3
 
-/** 長辺が正規格子より小さい画像では使えない */
-export function snsGrid(image: { width: number; height: number }, profile: Profile): Grid | null {
-  if (Math.max(image.width, image.height) < profile.longBlocks * 8) return null
-  return gridFor(image.width, image.height, profile.longBlocks)
+/** 格子の 1 画素で、Cb を変えてよい幅の上限(強さに対する比)。これを超えないと埋め込めない画像では、埋め込みを失敗させる */
+const PEAK_RATIO = 0.5
+
+/** 共役勾配法の正則化。動かせる画素が減って解けなくなっても、解が発散しないようにする */
+const DAMPING = 0.02
+
+/** 埋め込みに使えない画像では null */
+export function snsGrid({ width, height }: { width: number; height: number }): Grid | null {
+  return Math.max(width, height) < MIN_EDGE ? null : gridFor(width, height)
 }
 
-/** 格納できるコンテナの最大バイト数。使えない画像では負 */
-export function snsCapacity(image: { width: number; height: number }, profile: Profile): number {
-  const grid = snsGrid(image, profile)
-  return grid === null ? -1 : frameCapacity(profile, grid)
-}
-
-/** Y = 0.299R + 0.587G + 0.114B(sRGB の符号値のまま) */
-function luminance(data: RgbaImage['data']): Float32Array {
+/** R、G、B に重みを付けて足した平面 */
+function weighted(data: RgbaImage['data'], r: number, g: number, b: number): Float32Array {
   const plane = new Float32Array(data.length / 4)
-  for (let i = 0; i < plane.length; i++) {
-    plane[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]
-  }
+  for (let i = 0; i < plane.length; i++) plane[i] = r * data[i * 4] + g * data[i * 4 + 1] + b * data[i * 4 + 2]
   return plane
 }
+
+/** 青黄の色差 Cb(sRGB の符号値のまま、中心は 0) */
+const blueDifference = (data: RgbaImage['data']) => weighted(data, -0.168736, -0.331264, 0.5)
+const luminance = (data: RgbaImage['data']) => weighted(data, 0.299, 0.587, 0.114)
+
+/**
+ * 明るさ Y と赤の色差 Cr を保ったまま、Cb を 1 増やすときの G と B の増分。
+ * 白地や黒地では G が端で止まり、明るさも Cb の変化の 2 割ほど変わる。
+ */
+const GREEN_PER_CB = -0.344136
+const BLUE_PER_CB = 1.772
 
 /** 透過を背景色と合成する。背景色がなく、透過した画素があれば拒否する */
 export function flatten(image: RgbaImage, background?: readonly [number, number, number]): RgbaImage {
@@ -78,87 +80,184 @@ export function limitEdge(image: RgbaImage, maxEdge: number): RgbaImage {
   return { width, height, data }
 }
 
-/** 明るさの両端を `margin` ずつ空け、白飛びや黒つぶれの画素にも変更の余地を作る */
-export function addHeadroom(image: RgbaImage, margin: number): RgbaImage {
-  if (margin === 0) return image
-  const table = Uint8Array.from({ length: 256 }, (_, v) => Math.round(margin + (v * (255 - 2 * margin)) / 255))
-  return { ...image, data: image.data.map((v, i) => ((i & 3) === 3 ? v : table[v])) }
-}
-
 /** 埋め込んだ内容の控え。変換後に同じものが読めるかを調べるのにも使う */
 export interface Embedded {
-  profile: Profile
   grid: Grid
+  step: number
   frame: Uint8Array
 }
 
-/** フレームを画像の低周波成分に埋め込む(§9.4) */
-export function embedFrame(image: RgbaImage, { profile, grid, frame }: Embedded): RgbaImage {
+/**
+ * 色の変化を、画素ごとにどれだけ許すか(相対値)。
+ * 模様や輪郭のある所では目立ちにくいので増やし、暗い所では色の粒が目立つので減らす。
+ */
+function tolerance(luma: Float32Array, width: number, height: number): Float32Array {
+  const out = new Float32Array(luma.length)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let sum = 0
+      let squares = 0
+      for (let dy = -1; dy <= 1; dy++) {
+        const row = Math.min(height - 1, Math.max(0, y + dy)) * width
+        for (let dx = -1; dx <= 1; dx++) {
+          const value = luma[row + Math.min(width - 1, Math.max(0, x + dx))]
+          sum += value
+          squares += value * value
+        }
+      }
+      const mean = sum / 9
+      const deviation = Math.sqrt(Math.max(0, squares / 9 - mean * mean))
+      out[y * width + x] = (1 + 0.1 * Math.min(deviation, 20)) * (1 - 0.5 * Math.max(0, 1 - mean / 96))
+    }
+  }
+  return out
+}
+
+const dot = (a: Float64Array, b: Float64Array) => a.reduce((sum, value, i) => sum + value * b[i], 0)
+
+/**
+ * 射影を `target` だけ動かす変更のうち、許容量で割った値の二乗和が最小のものを、共役勾配法で求める。
+ * `weight` は許容量の二乗。0 の画素は動かさない。
+ */
+function spreadChange(projection: Projection, grid: Grid, weight: Float32Array, target: Float64Array): Float32Array {
+  const { coefficients } = projection
+  const toPixels = (values: Float64Array) => {
+    const plane = planeFromCoefficients(projection.adjoint(values), grid, coefficients)
+    for (let i = 0; i < plane.length; i++) plane[i] *= weight[i]
+    return plane
+  }
+  const solution = new Float64Array(target.length)
+  const residual = target.slice()
+  const direction = target.slice()
+  let energy = dot(residual, residual)
+  const goal = energy * 1e-3
+  for (let i = 0; i < 30 && energy > goal; i++) {
+    const image = projection.forward(lowCoefficients(toPixels(direction), grid, coefficients))
+    for (let j = 0; j < image.length; j++) image[j] += DAMPING * direction[j]
+    const rate = energy / dot(direction, image)
+    for (let j = 0; j < solution.length; j++) {
+      solution[j] += rate * direction[j]
+      residual[j] -= rate * image[j]
+    }
+    const next = dot(residual, residual)
+    for (let j = 0; j < solution.length; j++) direction[j] = residual[j] + (next / energy) * direction[j]
+    energy = next
+  }
+  return toPixels(solution)
+}
+
+/** フレームを、明るさを変えずに青黄の色差へ埋め込む(§9.4) */
+export function embedFrame(image: RgbaImage, { grid, step, frame }: Embedded): RgbaImage {
   const { width, height, data } = image
   const [gridWidth, gridHeight] = [grid.columns * 8, grid.rows * 8]
-  const place = placement(profile, grid)
-  const bits = spread(convEncode(toBits(frame)), place)
-  // 丸め誤差を溜めないよう、輝度の差分は実数のまま持ち、毎回元の画素に加え直す
+  const shrink = (plane: Float32Array) => resizePlane(plane, width, height, gridWidth, gridHeight)
+  const code = convEncode(toBits(frame))
+  const projection = new Projection(grid, code.length)
+  const { coefficients } = projection
+  const allowed = tolerance(shrink(luminance(data)), gridWidth, gridHeight).map((v) => v * v)
+  // 丸め誤差を溜めないよう、差分は実数のまま持ち、毎回元の画素に加え直す
   const delta = new Float32Array(width * height)
+  const total = new Float32Array(gridWidth * gridHeight)
+  const peak = step * PEAK_RATIO
   const output = new Uint8Array(data)
 
   for (let pass = 0; pass < PASSES; pass++) {
-    const plane = resizePlane(luminance(output), width, height, gridWidth, gridHeight)
-    const values = lowCoefficients(plane, grid, profile.coefficients)
-    const shift = quantizeShift(values, bits, place, profile.step)
-    const small = planeFromCoefficients(shift, grid, profile.coefficients)
-    const large = resizePlane(small, gridWidth, gridHeight, width, height)
+    const projected = projection.forward(lowCoefficients(shrink(blueDifference(output)), grid, coefficients))
+    const target = projection.shiftTo(code, projected, step)
+    const blue = shrink(weighted(output, 0, 0, 1))
+    const weight = allowed.slice()
+    const change = new Float32Array(blue.length)
+    let rest = target
+    // 動かしきれない画素は端で止め、残りをほかの画素に回す
+    for (let round = 0; round < 3; round++) {
+      const extra = spreadChange(projection, grid, weight, rest)
+      let clipped = false
+      for (let i = 0; i < change.length; i++) {
+        const wanted = change[i] + extra[i]
+        const low = Math.min(0, Math.max(-blue[i] / BLUE_PER_CB, -peak - total[i]))
+        const high = Math.max(0, Math.min((255 - blue[i]) / BLUE_PER_CB, peak - total[i]))
+        change[i] = Math.min(high, Math.max(low, wanted))
+        if (Math.abs(change[i] - wanted) > 0.01) {
+          weight[i] = 0
+          clipped = true
+        }
+      }
+      if (!clipped) break
+      const moved = projection.forward(lowCoefficients(change, grid, coefficients))
+      rest = target.map((value, j) => value - moved[j])
+    }
+    for (let i = 0; i < total.length; i++) total[i] += change[i]
+    const large = resizePlane(change, gridWidth, gridHeight, width, height)
     for (let i = 0; i < delta.length; i++) {
       delta[i] += large[i]
-      for (let c = i * 4; c < i * 4 + 3; c++) {
-        output[c] = Math.min(255, Math.max(0, Math.round(data[c] + delta[i])))
-      }
+      const at = i * 4
+      output[at + 1] = Math.min(255, Math.max(0, Math.round(data[at + 1] + GREEN_PER_CB * delta[i])))
+      output[at + 2] = Math.min(255, Math.max(0, Math.round(data[at + 2] + BLUE_PER_CB * delta[i])))
     }
   }
   return { width, height, data: output }
 }
 
-export interface Candidate extends Embedded {
-  /** 軟値の総量で正規化した一致度。1 に近いほど確からしい */
-  score: number
-  /** 要素ごとの軟値。誤り率の測定に使う */
-  soft: Float64Array
-  place: Placement
+/** 1 つの格子に縮めた画像。長さと強さを変えて何度も読む */
+export class Reader {
+  readonly grid: Grid
+  readonly #values: Float64Array
+  readonly #projections = new Map<number, { projection: Projection; projected: Float64Array }>()
+
+  constructor(chroma: Float32Array, width: number, height: number, grid: Grid) {
+    this.grid = grid
+    const plane = resizePlane(chroma, width, height, grid.columns * 8, grid.rows * 8)
+    this.#values = lowCoefficients(plane, grid, MAX_COEFFICIENTS)
+  }
+
+  soft(size: number, step: number): Float64Array {
+    let entry = this.#projections.get(size)
+    if (entry === undefined) {
+      const projection = new Projection(this.grid, codedLength(size * 8))
+      entry = { projection, projected: projection.forward(this.#values, MAX_COEFFICIENTS) }
+      this.#projections.set(size, entry)
+    }
+    return entry.projection.soften(entry.projected, step)
+  }
+
+  read(size: number, step: number): Uint8Array {
+    return fromBits(viterbi(this.soft(size, step), size * 8))
+  }
 }
 
-/** 2 プロファイル × 短辺 S-1, S, S+1 を復調し、確からしい順に返す(§9.6) */
-export function demodulate(image: RgbaImage): Candidate[] {
-  const { width, height } = image
-  const luma = luminance(image.data)
-  const candidates: Candidate[] = []
-  for (const profile of PROFILES) {
-    for (const offset of [0, -1, 1]) {
-      const grid = gridFor(width, height, profile.longBlocks, offset)
-      if (grid === null || frameCapacity(profile, grid) < 1) continue
-      const plane = resizePlane(luma, width, height, grid.columns * 8, grid.rows * 8)
-      const place = placement(profile, grid)
-      const soft = softValues(lowCoefficients(plane, grid, profile.coefficients), place, profile.step)
-      const length = frameLength(profile, grid) * 8
-      const sums = gatherSoft(soft, place, codedLength(length))
-      const { bits, score } = viterbi(sums, length)
-      const total = sums.reduce((sum, v) => sum + Math.abs(v), 0)
-      candidates.push({ profile, grid, place, soft, frame: fromBits(bits), score: score / (total || 1) })
+/** 短辺のブロック数が S、S-1、S+1 の格子で読む準備をする。縮小後の寸法の丸め方が、サイトによって違うため */
+export function* readers({ width, height, data }: RgbaImage): Generator<Reader> {
+  const chroma = blueDifference(data)
+  for (const offset of [0, -1, 1]) {
+    const grid = gridFor(width, height, offset)
+    if (grid !== null) yield new Reader(chroma, width, height, grid)
+  }
+}
+
+/** 格子、強さ、長さの全候補を復調し、検査値の合うフレームだけを返す(§9.6) */
+export function* demodulate(image: RgbaImage): Generator<Embedded> {
+  for (const reader of readers(image)) {
+    for (const size of frameSizes(reader.grid)) {
+      const found: Uint8Array[] = []
+      for (const step of STEPS) {
+        const frame = reader.read(size, step)
+        // 色の乏しい画像は違う強さでも同じように読めるので、同じフレームは 1 回だけ返す
+        if (!hasValidChecksum(frame) || found.some((other) => equal(other, frame))) continue
+        found.push(frame)
+        yield { grid: reader.grid, step, frame }
+      }
     }
   }
-  return candidates.sort((a, b) => b.score - a.score)
 }
 
-/**
- * 候補をすべて認証にかけ、成功したものだけを受理する。
- * 一致度は順番を決めるだけで、復元できるかどうかの判断には使わない。
- */
+/** 候補を順に認証にかけ、最初に成功したものを受理する */
 export async function openCandidates(
-  candidates: Candidate[],
+  candidates: Iterable<Embedded>,
   passphrase: Passphrase,
   maxUnpacked?: number,
 ): Promise<StegoFile[]> {
-  for (const { profile, grid, frame } of candidates) {
-    const files = await openFrame(profile, grid, frame, passphrase, maxUnpacked)
+  for (const { grid, frame } of candidates) {
+    const files = await openFrame(grid, frame, passphrase, maxUnpacked)
     if (files !== null) return files
   }
   throw noData()

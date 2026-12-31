@@ -7,7 +7,7 @@ import { build, preview, type PreviewServer } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sharpCodec } from '../src/cli/sharp-codec.ts'
 import { TRANSFORMS } from '../src/core/sns/simulate.ts'
-import { embed, embedSns, extract, type SnsProfile } from '../src/core/stego.ts'
+import { embed, embedSns, extract } from '../src/core/stego.ts'
 import { launchBrowser } from './browser.ts'
 import { randomData, samplePng, scene } from './helpers.ts'
 import { describeFiles } from './vectors.ts'
@@ -23,7 +23,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
   let folder: string
   const problems: string[] = []
   const passphrase = 'ブラウザとの相互運用'
-  const files = [{ name: 'メモ.txt', data: randomData(300, 6) }]
+  const files = [{ name: 'メモ.txt', data: randomData(120, 6) }]
 
   beforeAll(async () => {
     folder = mkdtempSync(path.join(tmpdir(), 'stego-web-'))
@@ -55,16 +55,16 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     return new Uint8Array(readFileSync(await download.path()))
   }
 
-  async function embedInBrowser(name: string, image: Uint8Array, mode: 'file' | 'sns', profile = ''): Promise<Uint8Array> {
+  async function embedInBrowser(name: string, image: Uint8Array, mode: 'file' | 'sns', robust = false): Promise<Uint8Array> {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload(name, image))
     await page.check(`input[name="mode"][value="${mode}"]`)
     await page.setInputFiles('#embed-files', files.map((file) => asUpload(file.name, file.data)))
     await page.fill('#embed-passphrase', passphrase)
     await page.fill('#embed-confirm', passphrase)
-    if (profile !== '') {
+    if (robust) {
       await page.click('#embed-details summary')
-      await page.selectOption('#profile', profile)
+      await page.check('#robust')
     }
     await page.click('#embed-submit')
     await page.waitForSelector('#embed-result:not([hidden]), #embed-message.error')
@@ -98,17 +98,17 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     expect(await extractInBrowser(name, output, passphrase)).toEqual(files)
   })
 
-  it.each(['standard', 'low-resolution'] as SnsProfile[])(
-    'SNS モード(%s)を、4 通りの組み合わせと §9.7 の各変換で読める',
-    async (profile) => {
+  it.each([false, true])(
+    'SNS モード(復元を優先: %s)を、4 通りの組み合わせと §9.7 の各変換で読める',
+    async (robust) => {
       const image = new Uint8Array(await photo(2400, 1500))
       const outputs = {
-        browser: await embedInBrowser('photo.jpg', image, 'sns', profile),
-        node: (await embedSns(image, files, { passphrase, codec: sharpCodec, profile })).image,
+        browser: await embedInBrowser('photo.jpg', image, 'sns', robust),
+        node: (await embedSns(image, files, { passphrase, codec: sharpCodec, robust })).image,
       }
       for (const [source, output] of Object.entries(outputs)) {
         const posts = [{ name: '変換なし', data: output }]
-        for (const { name, transform } of TRANSFORMS) posts.push({ name, data: await sharpCodec.transform(output, transform) })
+        for (const { name, transform } of TRANSFORMS) if (robust || (transform.maxEdge ?? 1080) >= 1080) posts.push({ name, data: await sharpCodec.transform(output, transform) })
         for (const { name, data } of posts) {
           expect(await extract(data, { passphrase, codec: sharpCodec }), `${source} → node: ${name}`).toEqual(files)
           expect(await extractInBrowser('post', data, passphrase), `${source} → browser: ${name}`).toEqual(files)
@@ -273,17 +273,23 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     const drawing = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/><circle cx="450" cy="300" r="200" fill="none" stroke="#000" stroke-width="8"/></svg>')
     const caption = (text: string) => page.waitForFunction((t) => document.querySelector('#embed-caption')!.textContent!.includes(t), text)
     await page.setInputFiles('#embed-image', asUpload('drawing.png', await sharp(drawing).png().toBuffer()))
-    await page.check('input[name="mode"][value="sns"]')
+    await page.check('input[name="mode"][value="file"]')
     await caption('白黒の線画や文字として処理します')
     await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(50)))
     await page.check('input[name="embed-lock"][value="public"]')
     await page.click('#embed-submit')
     await page.waitForSelector('#embed-result:not([hidden])')
-    expect(await page.textContent('#embed-result')).toContain('コントラストをわずかに下げました')
-    expect(await page.textContent('#embed-result')).not.toContain('--')
+    expect(await page.textContent('#embed-result')).toContain('写真のほうが向いています')
     await page.click('#embed-details summary')
     await page.selectOption('#kind', 'photo')
     await caption('写真として処理します')
+    // SNS モードの処理は種類によらない。注意は、画面の設定の名前で案内する
+    await page.check('input[name="mode"][value="sns"]')
+    await caption('使います')
+    expect(await page.textContent('#embed-caption')).not.toContain('として処理します')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
+    expect(await page.textContent('#embed-result')).not.toContain('--')
   })
 
   it('SNS の設定が不正でも、ファイルモードには影響しない', async () => {

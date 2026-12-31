@@ -184,10 +184,10 @@ describe('CLI', () => {
     expect(missing.stderr).toContain('--mode')
     expect(existsSync(out)).toBe(false)
 
-    for (const options of [['file', '--headroom'], ['sns', '--strip-extras']]) {
+    for (const options of [['file', '--robust'], ['sns', '--strip-extras'], ['sns', '--kind=photo']]) {
       const mixed = await runCli(['embed', image, memo, '-o', out, '--no-passphrase', '--mode', ...options])
       expect(mixed.code).toBe(2)
-      expect(mixed.stderr).toContain(options[1])
+      expect(mixed.stderr).toContain(options[1].split('=')[0])
     }
 
     const invalid = await runCli(['embed', image, memo, '-o', out, '--mode', 'other', '--no-passphrase'])
@@ -382,7 +382,7 @@ describe('CLI', () => {
 
     const embedded = await runCli([...command, out])
     expect(embedded.code, embedded.stderr).toBe(0)
-    expect(embedded.stdout).toContain('低解像度向け')
+    expect(embedded.stdout).toMatch(/変更の強さ: (弱い|中くらい)/)
     expect(embedded.stdout).toMatch(/復元できた.*1080px JPEG q70/)
 
     const posted = path.join(tmp, 'posted.jpg')
@@ -401,20 +401,15 @@ describe('CLI', () => {
     expect(auto.code, auto.stderr).toBe(0)
     expect(auto.stdout).toContain('画像の種類: 白黒の線画や文字\n')
     expect(auto.stderr).toContain('写真のほうが向いています')
-    const sns = ['embed', image, memo, '--mode', 'sns', '--no-passphrase', '--no-simulate', '-o']
-    expect((await runCli([...sns, path.join(tmp, 'a.jpg')])).stderr).toContain('コントラストをわずかに下げました')
-    expect((await runCli([...sns, path.join(tmp, 'b.jpg'), '--no-headroom'])).stderr).not.toContain('コントラストをわずかに')
     const chosen = await runCli(['capacity', image, '--kind', 'photo'])
     expect(chosen.stdout).toContain('画像の種類: 写真(濃淡の細かい絵を含む)(指定)')
-    for (const wrong of [['--kind', 'anime'], ['--headroom', '--no-headroom']]) {
-      expect((await runCli(['capacity', image, ...wrong])).code).toBe(2)
-    }
+    expect((await runCli(['capacity', image, '--kind', 'anime'])).code).toBe(2)
   })
 
   it('probe make と probe read で、変換後の誤り率と成否を表示する', async () => {
     const image = await saveImage('photo.png', samplePng(1000, 700))
     const out = path.join(tmp, 'probe.jpg')
-    const made = await runCli(['probe', 'make', image, '-o', out, '--no-simulate'])
+    const made = await runCli(['probe', 'make', image, '-o', out])
     expect(made.code, made.stderr).toBe(0)
     const posted = path.join(tmp, 'posted.webp')
     await sharp(out).resize(900).webp({ quality: 80 }).toFile(posted)

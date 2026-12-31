@@ -19,13 +19,11 @@ const functions = {
 
   async embed(image: string, secret: string): Promise<string> {
     const files = [{ name: 'a', data: decode(secret) }]
-    return encode((await embedSns(decode(image), files, { passphrase: null, codec: browserCodec })).image)
+    return encode((await embedSns(decode(image), files, { passphrase: null, codec: browserCodec, robust: true })).image)
   },
 
   async extract(image: string): Promise<string> {
-    // 確からしさの低い順に試しても、結果は変わらない
-    const candidates = demodulate(await browserCodec.decode(decode(image))).reverse()
-    return encode((await openCandidates(candidates, null))[0].data)
+    return encode((await openCandidates(demodulate(await browserCodec.decode(decode(image))), null))[0].data)
   },
 }
 

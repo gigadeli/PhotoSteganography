@@ -20,7 +20,7 @@ const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 describe.skipIf(browser === null)('ブラウザの中のコア', () => {
   let server: ViteDevServer
   let page: Page
-  const files = [{ name: 'a', data: randomData(200, 2) }]
+  const files = [{ name: 'a', data: randomData(80, 2) }]
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, logLevel: 'error', server: { port: 0 }, optimizeDeps: { noDiscovery: true } })
@@ -62,7 +62,7 @@ describe.skipIf(browser === null)('ブラウザの中のコア', () => {
 
   /** 両方の環境で作った出力を、両方の環境で読む */
   async function checkBothWays(image: Uint8Array, label: string) {
-    const outputs = { browser: await embedInBrowser(image), node: (await embedSns(image, files, { passphrase: null, codec: sharpCodec })).image }
+    const outputs = { browser: await embedInBrowser(image), node: (await embedSns(image, files, { passphrase: null, codec: sharpCodec, robust: true })).image }
     for (const [source, output] of Object.entries(outputs)) {
       const { width, height } = await sharp(output).metadata()
       const long = Math.max(width, height)
@@ -92,6 +92,6 @@ describe.skipIf(browser === null)('ブラウザの中のコア', () => {
     const outputs = await checkBothWays(image, `orientation ${orientation}`)
     const [a, b] = [await sharp(outputs.browser).raw().toBuffer(), await sharp(outputs.node).raw().toBuffer()]
     expect(a.length).toBe(b.length)
-    expect(a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length).toBeLessThan(8)
+    expect(a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length).toBeLessThan(3)
   })
 })

@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util'
-import type { ImageKind, SnsProfile } from '../core/stego.ts'
+import type { ImageKind } from '../core/stego.ts'
 
 /** コマンドラインの使い方の誤り(終了コード 2) */
 export class UsageError extends Error {}
@@ -18,11 +18,9 @@ export interface CoverArgs {
 }
 
 export interface SnsArgs {
-  profile: SnsProfile | undefined
+  robust: boolean
   maxEdge: number | undefined
   background: [number, number, number] | undefined
-  /** 指定がなければ undefined(画像の種類に応じて決める) */
-  headroom: boolean | undefined
 }
 
 export interface KindArgs {
@@ -36,7 +34,6 @@ export interface EmbedArgs extends PassArgs, CoverArgs, SnsArgs, KindArgs {
   files: string[]
   output: string
   mode: Mode | undefined
-  simulate: boolean
   /** 指定されたオプションの名前。モードを決めた後の検査に使う */
   given: string[]
 }
@@ -53,11 +50,10 @@ export interface CapacityArgs extends CoverArgs, SnsArgs, KindArgs {
   files: string[]
 }
 
-export interface ProbeMakeArgs extends SnsArgs, KindArgs {
+export interface ProbeMakeArgs extends SnsArgs {
   command: 'probe-make'
   image: string
   output: string
-  simulate: boolean
 }
 
 export interface ProbeReadArgs {
@@ -80,7 +76,7 @@ const flag = { type: 'boolean' } as const
 const OUTPUT_OPTIONS = { output: { type: 'string', short: 'o' } } as const
 const PASS_OPTIONS = { 'pass-file': text, 'no-passphrase': flag }
 const COVER_OPTIONS = { 'strip-extras': flag, 'strip-metadata': flag, 'discard-provenance': flag }
-const SNS_OPTIONS = { profile: text, 'max-edge': text, background: text, headroom: flag, 'no-headroom': flag }
+const SNS_OPTIONS = { robust: flag, 'max-edge': text, background: text }
 const KIND_OPTIONS = { kind: text }
 
 type Values = Record<string, string | boolean | undefined>
@@ -139,10 +135,6 @@ function coverArgs(values: Values): CoverArgs {
 }
 
 function snsArgs(values: Values): SnsArgs {
-  const profile = value(values, 'profile')
-  if (profile !== undefined && profile !== 'standard' && profile !== 'low-resolution') {
-    throw new UsageError('--profile は standard か low-resolution を指定してください')
-  }
   const edge = value(values, 'max-edge')
   if (edge !== undefined && !/^[1-9]\d{0,4}$/.test(edge)) {
     throw new UsageError('--max-edge は長辺のピクセル数を指定してください')
@@ -151,15 +143,11 @@ function snsArgs(values: Values): SnsArgs {
   if (color !== undefined && !/^#?[0-9a-f]{6}$/i.test(color)) {
     throw new UsageError('--background は #ffffff のような 16 進の色を指定してください')
   }
-  if (values.headroom === true && values['no-headroom'] === true) {
-    throw new UsageError('--headroom と --no-headroom は同時に指定できません')
-  }
   const rgb = color === undefined ? undefined : parseInt(color.replace('#', ''), 16)
   return {
-    profile,
+    robust: values.robust === true,
     maxEdge: edge === undefined ? undefined : Number(edge),
     background: rgb === undefined ? undefined : [rgb >> 16, (rgb >> 8) & 255, rgb & 255],
-    headroom: values.headroom === true ? true : values['no-headroom'] === true ? false : undefined,
   }
 }
 
@@ -174,7 +162,7 @@ function kindArgs(values: Values): KindArgs {
 
 /** モードと関係のないオプションは、黙って無視せずに知らせる */
 export function rejectOtherMode(mode: Mode, given: string[]): void {
-  const unused = Object.keys(mode === 'file' ? { ...SNS_OPTIONS, 'no-simulate': flag } : COVER_OPTIONS)
+  const unused = Object.keys(mode === 'file' ? SNS_OPTIONS : { ...COVER_OPTIONS, ...KIND_OPTIONS })
   const wrong = given.find((name) => unused.includes(name))
   if (wrong !== undefined) throw new UsageError(`--${wrong} は --mode ${mode} では使えません`)
 }
@@ -187,7 +175,6 @@ function parseEmbed(args: string[]): CliArgs {
     ...SNS_OPTIONS,
     ...KIND_OPTIONS,
     mode: text,
-    'no-simulate': flag,
   })
   if (parsed === null) return { command: 'help' }
   const { values, positionals } = parsed
@@ -203,7 +190,6 @@ function parseEmbed(args: string[]): CliArgs {
     files: positionals.slice(1),
     output: requireOutput(values),
     mode,
-    simulate: values['no-simulate'] !== true,
     given: Object.keys(values),
     ...passArgs(values),
     ...coverArgs(values),
@@ -236,16 +222,14 @@ function parseCapacity(args: string[]): CliArgs {
 function parseProbe([action, ...args]: string[]): CliArgs {
   if (action === '--help') return { command: 'help' }
   if (action === 'make') {
-    const parsed = parse(args, { ...OUTPUT_OPTIONS, ...SNS_OPTIONS, ...KIND_OPTIONS, 'no-simulate': flag })
+    const parsed = parse(args, { ...OUTPUT_OPTIONS, ...SNS_OPTIONS })
     if (parsed === null) return { command: 'help' }
     const { values, positionals } = parsed
     return {
       command: 'probe-make',
       image: onlyImage(positionals),
       output: requireOutput(values),
-      simulate: values['no-simulate'] !== true,
       ...snsArgs(values),
-      ...kindArgs(values),
     }
   }
   if (action === 'read') {
