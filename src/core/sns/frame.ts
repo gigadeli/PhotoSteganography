@@ -1,5 +1,5 @@
 import { ascii, concat, equal, u16le, u32le, view } from '../bytes.ts'
-import { DEFAULT_MAX_UNPACKED, unpackContainer, type PackedContainer, type StegoFile } from '../container.ts'
+import { DEFAULT_MAX_UNPACKED, unpackContainer, type Content, type PackedContainer } from '../container.ts'
 import { derive, masterKey, open, PROTOCOL, SALT_BYTES, seal, TAG_BYTES, type Passphrase } from '../crypto.ts'
 import { StegoError } from '../errors.ts'
 import { codedLength } from './conv.ts'
@@ -78,7 +78,7 @@ export async function openFrame(
   frame: Uint8Array,
   passphrase: Passphrase,
   maxUnpacked = DEFAULT_MAX_UNPACKED,
-): Promise<StegoFile[] | null> {
+): Promise<Content | null> {
   const salt = frame.slice(0, SALT_BYTES)
   const { key, nonce } = await snsKeys(passphrase, salt)
   const sealed = frame.subarray(SALT_BYTES, -CHECKSUM_BYTES)

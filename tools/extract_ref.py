@@ -473,8 +473,15 @@ def _parse_container(data: bytes, unpacked_len: int) -> list[tuple[str, bytes]]:
     if total_len < 2:
         raise _extraction_failed()
     count = int.from_bytes(data[0:2], "little")
-    if count == 0:
-        raise _extraction_failed()
+    if count in (0, 0xFFFF):
+        # 文章。名前のない 1 件として、UTF-8 に直して返す
+        try:
+            text = data[2:].decode("utf-8" if count == 0 else "utf-16-le")
+        except UnicodeDecodeError:
+            raise _extraction_failed() from None
+        if not text:
+            raise _extraction_failed()
+        return [("", text.encode("utf-8"))]
     if count > MAX_FILES:
         raise ResourceLimitError("file count exceeds limit")
 

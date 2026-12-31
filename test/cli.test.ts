@@ -406,6 +406,23 @@ describe('CLI', () => {
     expect((await runCli(['capacity', image, '--kind', 'anime'])).code).toBe(2)
   })
 
+  it('--text の文章を埋め込み、取り出すとそのまま標準出力に出す', async () => {
+    const image = await saveImage()
+    const out = path.join(tmp, 'out.png')
+    const written = '待ち合わせは\n十時 📷'
+    const embedded = await runCli(['embed', image, '--text', written, '-o', out, '--mode', 'file', '--no-passphrase'])
+    expect(embedded.code, embedded.stderr).toBe(0)
+    const before = sorted(await readdir(tmp))
+    const extracted = await runCli(['extract', out, '-d', path.join(tmp, 'new'), '--no-passphrase'])
+    expect([extracted.code, extracted.stdout]).toEqual([0, written])
+    expect(sorted(await readdir(tmp))).toEqual(before)
+
+    expect((await runCli(['capacity', image, '--text', written])).stdout).toContain('入ります')
+    for (const wrong of [['--text', ''], [image, '--text', 'a'], []]) {
+      expect((await runCli(['embed', image, ...wrong, '-o', path.join(tmp, 'x.png'), '--mode', 'file', '--no-passphrase'])).code).toBe(2)
+    }
+  })
+
   it('probe make と probe read で、変換後の誤り率と成否を表示する', async () => {
     const image = await saveImage('photo.png', samplePng(1000, 700))
     const out = path.join(tmp, 'probe.jpg')

@@ -42,17 +42,17 @@ async function measureCapacity({ image, files, mode, settings }: Requests['capac
 async function embedFiles(request: Requests['embed']): Promise<EmbedReport> {
   const { mode, settings, passphrase } = request
   const image = await readImage(request.image)
-  const files = await readFiles(request.files)
+  const content = typeof request.content === 'string' ? request.content : await readFiles(request.content)
   if (mode === 'file') {
     const kind = settings.kind ?? (await identify(image, browserCodec))
     const stc = new WebStcPool()
     try {
-      return { ...(await embed(image, files, { ...settings, kind, passphrase, stc })), simulation: [], kind }
+      return { ...(await embed(image, content, { ...settings, kind, passphrase, stc })), simulation: [], kind }
     } finally {
       stc.close()
     }
   }
-  const { simulation, ...output } = await embedSns(image, files, { ...settings, passphrase, codec: browserCodec })
+  const { simulation, ...output } = await embedSns(image, content, { ...settings, passphrase, codec: browserCodec })
   return { ...output, simulation: simulation.map(({ name, result }) => ({ name, recovered: result?.recovered ?? null })), kind: null }
 }
 

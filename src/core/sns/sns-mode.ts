@@ -1,5 +1,5 @@
 import { equal, fromBits, toBits } from '../bytes.ts'
-import type { StegoFile } from '../container.ts'
+import type { Content } from '../container.ts'
 import type { Passphrase } from '../crypto.ts'
 import { noData, StegoError } from '../errors.ts'
 import { codedLength, convEncode, viterbi } from './conv.ts'
@@ -255,10 +255,10 @@ export async function openCandidates(
   candidates: Iterable<Embedded>,
   passphrase: Passphrase,
   maxUnpacked?: number,
-): Promise<StegoFile[]> {
+): Promise<Content> {
   for (const { grid, frame } of candidates) {
-    const files = await openFrame(grid, frame, passphrase, maxUnpacked)
-    if (files !== null) return files
+    const content = await openFrame(grid, frame, passphrase, maxUnpacked)
+    if (content !== null) return content
   }
   throw noData()
 }

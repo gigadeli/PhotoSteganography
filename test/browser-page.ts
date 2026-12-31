@@ -23,7 +23,9 @@ const functions = {
   },
 
   async extract(image: string): Promise<string> {
-    return encode((await openCandidates(demodulate(await browserCodec.decode(decode(image))), null))[0].data)
+    const content = await openCandidates(demodulate(await browserCodec.decode(decode(image))), null)
+    if (typeof content === 'string') throw new Error('ファイルではなく文章が入っている')
+    return encode(content[0].data)
   },
 }
 

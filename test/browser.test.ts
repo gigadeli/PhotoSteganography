@@ -7,7 +7,7 @@ import { build, preview, type PreviewServer } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sharpCodec } from '../src/cli/sharp-codec.ts'
 import { TRANSFORMS } from '../src/core/sns/simulate.ts'
-import { embed, embedSns, extract } from '../src/core/stego.ts'
+import { embed, embedSns, extract, type Content, type StegoFile } from '../src/core/stego.ts'
 import { launchBrowser } from './browser.ts'
 import { randomData, samplePng, scene } from './helpers.ts'
 import { describeFiles } from './vectors.ts'
@@ -59,6 +59,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload(name, image))
     await page.check(`input[name="mode"][value="${mode}"]`)
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', files.map((file) => asUpload(file.name, file.data)))
     await page.fill('#embed-passphrase', passphrase)
     await page.fill('#embed-confirm', passphrase)
@@ -72,7 +73,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     return savedBy(() => page.click('#embed-result a'))
   }
 
-  async function extractInBrowser(name: string, image: Uint8Array, pass: string | null) {
+  async function extractInBrowser(name: string, image: Uint8Array, pass: string | null): Promise<Content> {
     if (await page.isHidden('#panel-extract')) await page.click('#tab-extract')
     await page.setInputFiles('#extract-image', asUpload(name, image))
     await page.check(`input[name="extract-lock"][value="${pass === null ? 'public' : 'passphrase'}"]`)
@@ -80,6 +81,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.click('#extract-submit')
     await page.waitForSelector('#extract-result:not([hidden]), #extract-message.error')
     if (await page.isHidden('#extract-result')) throw new Error((await page.textContent('#extract-message'))!)
+    if ((await page.locator('#extract-result textarea').count()) > 0) return page.inputValue('#extract-result textarea')
     const links = await page.locator('#extract-result .files a').all()
     const restored = []
     for (const link of links) {
@@ -132,6 +134,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
 
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('a.txt', files[0].data))
     await page.click('#embed-submit')
     expect(await page.textContent('#embed-message')).toContain('渡し方')
@@ -148,11 +151,63 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     expect(await page.isHidden('#embed-result')).toBe(true)
   })
 
+  it('書いた文章を、ファイルにせずに埋め込み、画面で読んでコピーできる', async () => {
+    const written = '明日の待ち合わせは、\n駅前の時計台に十時です 📷'
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.jpg', new Uint8Array(await photo(1200, 800))))
+    await page.check('input[name="mode"][value="sns"]')
+    const amount = (text: string) => page.waitForFunction((t) => document.querySelector('#embed-capacity')!.textContent!.includes(t), text)
+    await amount('日本語で約')
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.click('#embed-submit')
+    expect(await page.textContent('#embed-message')).toBe('文章を入力してください')
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe('embed-text')
+
+    await page.fill('#embed-text', '長'.repeat(900) + [...randomData(900, 3)].map((v) => String.fromCharCode(0x4e00 + v * 50)).join(''))
+    await amount('文字多すぎます')
+    await page.fill('#embed-text', written)
+    await amount('あと約')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
+    const output = await savedBy(() => page.click('#embed-result a'))
+    expect(await extract(output, { passphrase: null, codec: sharpCodec })).toBe(written)
+
+    // 書き直すと、前の結果は保存できなくなる
+    await page.type('#embed-text', '!')
+    expect(await page.isHidden('#embed-result')).toBe(true)
+
+    expect(await extractInBrowser('a.jpg', output, null)).toBe(written)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.click('#extract-result .primary')
+    await page.waitForFunction(() => document.querySelector('#extract-result .primary')!.textContent === 'コピーしました')
+    expect((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n')).toBe(written)
+    expect(new TextDecoder().decode(await savedBy(() => page.click('#extract-result a')))).toBe(written)
+  })
+
+  it('文章とファイルを切り替えても、それぞれの内容が残り、選んだほうだけを入れる', async () => {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.check('input[name="mode"][value="file"]')
+    await page.fill('#embed-text', '文章')
+    await page.check('input[name="content"][value="files"]')
+    expect([await page.isVisible('#embed-text'), await page.isVisible('#embed-enclosure')]).toEqual([false, true])
+    await page.setInputFiles('#embed-files', asUpload('a.txt', files[0].data))
+    await page.check('input[name="content"][value="text"]')
+    expect(await page.inputValue('#embed-text')).toBe('文章')
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])')
+    expect(await extract(await savedBy(() => page.click('#embed-result a')), { passphrase: null })).toBe('文章')
+    await page.check('input[name="content"][value="files"]')
+    expect(await page.locator('#embed-list li').count()).toBe(1)
+  })
+
   it('容量を超えると、埋め込む前に知らせる', async () => {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
     await page.check('input[name="mode"][value="file"]')
     await page.waitForFunction(() => document.querySelector('#embed-capacity')!.textContent!.includes('まで入ります'))
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('big.bin', randomData(50_000)))
     await page.waitForFunction(() => document.querySelector('#embed-capacity')!.textContent!.includes('入りきりません'))
   })
@@ -164,6 +219,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload('a.jpg', image))
     await page.check('input[name="mode"][value="file"]')
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', [asUpload('a.txt', randomData(50)), asUpload('b.txt', randomData(60))])
     await page.check('input[name="embed-lock"][value="public"]')
     await page.click('#embed-submit')
@@ -172,7 +228,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
   it('処理中は、中止のほかに何も変更できない。終わると元に戻る', async () => {
     await startEmbedding(await slow())
     const enabled = () =>
-      page.$$eval('#panel-embed :is(button, input, select)', (all) => all.filter((e) => !(e as HTMLInputElement).disabled).map((e) => e.id))
+      page.$$eval('#panel-embed :is(button, input, select, textarea)', (all) => all.filter((e) => !(e as HTMLInputElement).disabled).map((e) => e.id))
     expect(await enabled()).toEqual(['embed-cancel'])
     expect(await page.evaluate(() => document.activeElement!.id)).toBe('embed-cancel')
     await page.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
@@ -198,7 +254,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await startEmbedding(new Uint8Array(await photo(400, 300)))
     await page.waitForSelector('#embed-result:not([hidden])')
     const output = await savedBy(() => page.click('#embed-result a'))
-    const restored = await extractInBrowser('a.jpg', output, null)
+    const restored = (await extractInBrowser('a.jpg', output, null)) as StegoFile[]
     expect(restored.map((f) => f.name)).toEqual(['a.txt', 'b.txt'])
     await page.click('#tab-embed')
     expect(await savedBy(() => page.click('#embed-result a'))).toEqual(output)
@@ -224,6 +280,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.reload()
     await page.setInputFiles('#embed-image', asUpload('a.jpg', new Uint8Array(await photo(400, 300))))
     await page.check('input[name="mode"][value="file"]')
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(500)))
     await page.check('input[name="embed-lock"][value="public"]')
     await page.waitForSelector('#embed-usage:not([hidden])')
@@ -260,6 +317,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     })
     await page.setInputFiles('#embed-image', asUpload('a.jpg', new Uint8Array(await photo(400, 300))))
     await page.check('input[name="mode"][value="file"]')
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(50)))
     await page.check('input[name="embed-lock"][value="public"]')
     await page.click('#embed-submit')
@@ -278,6 +336,7 @@ describe.skipIf(browser === null)('ブラウザ', () => {
     await page.setInputFiles('#embed-image', asUpload('drawing.png', await sharp(drawing).png().toBuffer()))
     await page.check('input[name="mode"][value="file"]')
     await detected('自動(白黒の線画)')
+    await page.check('input[name="content"][value="files"]')
     await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(50)))
     await page.check('input[name="embed-lock"][value="public"]')
     await page.click('#embed-submit')
@@ -362,13 +421,15 @@ describe.skipIf(browser === null)('ブラウザ', () => {
       await shot(`${label}-empty`)
       await page.setInputFiles('#embed-image', asUpload('photo.jpg', image))
       await page.check('input[name="mode"][value="file"]')
-      await page.setInputFiles('#embed-files', asUpload('設計メモ.pdf', randomData(26_000)))
+      await page.check('input[name="content"][value="files"]')
+    await page.setInputFiles('#embed-files', asUpload('設計メモ.pdf', randomData(26_000)))
       await page.waitForFunction(() => document.querySelector('#embed-capacity')!.textContent!.includes(' / '))
       await shot(`${label}-filled`)
       await page.check('input[name="mode"][value="sns"]')
       await page.waitForFunction(() => document.querySelector('#embed-capacity')!.textContent!.includes('入りきりません'))
       await page.click('.files button')
-      await page.setInputFiles('#embed-files', asUpload('url.txt', randomData(200)))
+      await page.check('input[name="content"][value="files"]')
+    await page.setInputFiles('#embed-files', asUpload('url.txt', randomData(200)))
       await page.fill('#embed-passphrase', 'x')
       await page.fill('#embed-confirm', 'x')
       await page.click('#embed-submit')

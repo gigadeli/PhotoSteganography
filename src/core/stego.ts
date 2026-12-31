@@ -1,5 +1,5 @@
 import { equal } from './bytes.ts'
-import { packContainer, type StegoFile } from './container.ts'
+import { packContainer, type Content } from './container.ts'
 import { MAX_INPUT_BYTES, type Cover, type CoverOptions, type Elements } from './cover.ts'
 import { randomBytes, SALT_BYTES, secretStream, type Passphrase } from './crypto.ts'
 import { StegoError } from './errors.ts'
@@ -26,7 +26,7 @@ import {
 } from './sns/sns-mode.ts'
 import type { StcRunner } from './stc.ts'
 
-export type { StegoFile } from './container.ts'
+export type { Content, StegoFile } from './container.ts'
 export type { CoverOptions } from './cover.ts'
 export type { Passphrase } from './crypto.ts'
 export { StegoError, type StegoErrorCode } from './errors.ts'
@@ -48,8 +48,8 @@ function checkInput(image: Uint8Array): Uint8Array {
 }
 
 /** コンテナ化と圧縮の後のバイト数 */
-export function storedSize(files: StegoFile[], maxUnpacked?: number): number {
-  return packContainer(files, maxUnpacked).stored.length
+export function storedSize(content: Content, maxUnpacked?: number): number {
+  return packContainer(content, maxUnpacked).stored.length
 }
 
 function doesNotFit(stored: number, limit: number): StegoError {
@@ -105,7 +105,7 @@ function readElements(input: Uint8Array): Elements {
   throw unknownFormat()
 }
 
-/** 画像に入る量を調べる。実際に入るかは `storedSize(files) <= capacity` で判断できる */
+/** 画像に入る量を調べる。実際に入るかは `storedSize(content) <= capacity` で判断できる */
 export function capacity(image: Uint8Array, options: CoverOptions = {}): CapacityResult {
   const cover = openCover(image, options)
   const largest = maxStored(cover)
@@ -117,8 +117,8 @@ function recommendedFor(cover: Cover, limit: number): number {
   return Math.min(limit, Math.max(0, Math.floor((cover.bitNotice - usedBits(0)) / 8)))
 }
 
-export async function embed(image: Uint8Array, files: StegoFile[], options: EmbedOptions): Promise<EmbedResult> {
-  const packed = packContainer(files, options.maxUnpacked)
+export async function embed(image: Uint8Array, content: Content, options: EmbedOptions): Promise<EmbedResult> {
+  const packed = packContainer(content, options.maxUnpacked)
   const stored = packed.stored.length
   const cover = openCover(image, options)
   const limit = maxStored(cover)
@@ -128,7 +128,7 @@ export async function embed(image: Uint8Array, files: StegoFile[], options: Embe
   const salt = randomBytes(SALT_BYTES)
   const change = await embedElements(cover, cover.costs(), packed, options.passphrase, salt, options.stc)
   const output = cover.write(change, secretStream())
-  await verify(output, files, { passphrase: options.passphrase, maxUnpacked: options.maxUnpacked })
+  await verify(output, content, { passphrase: options.passphrase, maxUnpacked: options.maxUnpacked })
 
   const notices = [...cover.notices]
   if (options.kind === 'line-art') {
@@ -141,17 +141,19 @@ export async function embed(image: Uint8Array, files: StegoFile[], options: Embe
 }
 
 /** 書き出す内容から実際に取り出し、入力と一致することを確かめる */
-async function verify(output: Uint8Array, files: StegoFile[], options: ExtractOptions): Promise<void> {
-  let restored: StegoFile[] = []
+async function verify(output: Uint8Array, content: Content, options: ExtractOptions): Promise<void> {
+  let restored: Content = []
   try {
     restored = await extract(output, options)
   } catch {
     // 下の比較で失敗として扱う
   }
-  const same =
-    restored.length === files.length &&
-    files.every((file, i) => file.name === restored[i].name && equal(file.data, restored[i].data))
-  if (!same) throw new StegoError('internal', '自己検証に失敗しました。出力は作成していません')
+  if (!sameContent(content, restored)) throw new StegoError('internal', '自己検証に失敗しました。出力は作成していません')
+}
+
+function sameContent(a: Content, b: Content): boolean {
+  if (typeof a === 'string' || typeof b === 'string') return a === b
+  return a.length === b.length && a.every((file, i) => file.name === b[i].name && equal(file.data, b[i].data))
 }
 
 // ---- 抽出(両モード共通) ----
@@ -163,7 +165,7 @@ export interface ExtractOptions {
   codec?: ImageCodec
 }
 
-export async function extract(image: Uint8Array, options: ExtractOptions): Promise<StegoFile[]> {
+export async function extract(image: Uint8Array, options: ExtractOptions): Promise<Content> {
   const { passphrase, maxUnpacked, codec } = options
   let failure: StegoError
   try {
@@ -291,8 +293,8 @@ async function writeSns(
 }
 
 /** 再エンコードされても復元できるように、画像の青黄の色差へ埋め込む。出力は常に JPEG */
-export async function embedSns(image: Uint8Array, files: StegoFile[], options: SnsEmbedOptions): Promise<SnsEmbedResult> {
-  const packed = packContainer(files)
+export async function embedSns(image: Uint8Array, content: Content, options: SnsEmbedOptions): Promise<SnsEmbedResult> {
+  const packed = packContainer(content)
   const stored = packed.stored.length
   const { pixels, grid, sizes } = await openSnsImage(image, options)
   const limits = snsLimits(grid, sizes)
@@ -300,7 +302,7 @@ export async function embedSns(image: Uint8Array, files: StegoFile[], options: S
   if (size === undefined) throw doesNotFit(stored, limits.capacity)
   const frame = await buildFrame(grid, size, packed, options.passphrase, randomBytes(SALT_BYTES))
   const output = await writeSns(pixels, grid, () => frame, options)
-  await verify(output.image, files, { passphrase: options.passphrase, codec: options.codec })
+  await verify(output.image, content, { passphrase: options.passphrase, codec: options.codec })
   if (stored > limits.recommended) output.notices.push('埋め込む量が多く、色の変化に気づかれるかもしれません')
   return { ...output, stored, ...limits }
 }

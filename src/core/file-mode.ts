@@ -1,5 +1,5 @@
 import { concat, fromBits, toBits, u32le, view } from './bytes.ts'
-import { DEFAULT_MAX_UNPACKED, unpackContainer, type PackedContainer, type StegoFile } from './container.ts'
+import { DEFAULT_MAX_UNPACKED, unpackContainer, type Content, type PackedContainer } from './container.ts'
 import type { Cover, Elements } from './cover.ts'
 import {
   associatedData,
@@ -109,7 +109,7 @@ export async function extractElements(
   elements: Elements,
   passphrase: Passphrase,
   maxUnpacked = DEFAULT_MAX_UNPACKED,
-): Promise<StegoFile[]> {
+): Promise<Content> {
   const { format, width, height, parity } = elements
   const n = parity.length
   checkElementCount(n)

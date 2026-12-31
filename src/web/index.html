@@ -52,14 +52,21 @@
               </div>
             </div>
 
-            <div class="row">
-              <span class="item" id="files-label">入れるもの</span>
+            <div class="row" role="radiogroup" aria-labelledby="content-label">
+              <span class="item" id="content-label">入れるもの</span>
               <div class="entry">
-                <ul class="files" id="embed-list"></ul>
-                <label class="attach" data-drop="files">
-                  <input type="file" id="embed-files" multiple aria-labelledby="files-label" aria-describedby="embed-capacity" />
-                  <span>ファイルを追加</span>
-                </label>
+                <div class="choices">
+                  <label><input type="radio" name="content" value="text" checked />文章</label>
+                  <label><input type="radio" name="content" value="files" />ファイル</label>
+                </div>
+                <textarea id="embed-text" aria-label="入れる文章" aria-describedby="embed-capacity"></textarea>
+                <div class="enclosure" id="embed-enclosure" hidden>
+                  <ul class="files" id="embed-list"></ul>
+                  <label class="attach" data-drop="files">
+                    <input type="file" id="embed-files" multiple aria-label="入れるファイル" aria-describedby="embed-capacity" />
+                    <span>ファイルを追加</span>
+                  </label>
+                </div>
                 <div class="usage" id="embed-usage" aria-hidden="true" hidden><div></div></div>
                 <p class="capacity" id="embed-capacity" aria-live="polite"></p>
               </div>

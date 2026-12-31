@@ -8,6 +8,9 @@ export interface StegoFile {
   data: Uint8Array
 }
 
+/** 埋め込む内容。文字列は、名前を持たない文章として扱う */
+export type Content = string | StegoFile[]
+
 export interface PackedContainer {
   stored: Uint8Array
   compressed: boolean
@@ -18,14 +21,42 @@ export const MAX_FILES = 1000
 export const MAX_NAME_BYTES = 255
 export const DEFAULT_MAX_UNPACKED = 256 * 1024 * 1024
 
+/** 個数の欄に入れて、ファイルの代わりに文章が続くことを示す値 */
+const TEXT_UTF8 = 0
+const TEXT_UTF16 = 0xffff
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const utf16Decoder = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })
 
-/**
- * ファイル列を §8.4 のコンテナにまとめ、短くなる場合だけ raw deflate で圧縮する。
- * 名前は渡された文字列をそのまま格納する(正規化や無害化はしない)。
- */
-export function packContainer(files: StegoFile[], maxUnpacked = DEFAULT_MAX_UNPACKED): PackedContainer {
+/** 内容を §8.4 のコンテナにまとめ、短くなる場合だけ raw deflate で圧縮する */
+export function packContainer(content: Content, maxUnpacked = DEFAULT_MAX_UNPACKED): PackedContainer {
+  if (typeof content !== 'string') return compress(joinFiles(content, maxUnpacked))
+  if (content === '') throw new StegoError('input', '文章が空です')
+  if (!content.isWellFormed()) throw new StegoError('input', '文章に不正な文字が含まれています')
+  // 日本語は UTF-16 のほうが短いことが多い。圧縮した後の長さで選ぶ
+  const candidates = [concat(u16le(TEXT_UTF8), encoder.encode(content)), concat(u16le(TEXT_UTF16), encodeUtf16(content))]
+  if (candidates[0].length > maxUnpacked) throw new StegoError('limit', '展開後のサイズが上限を超えました')
+  const [utf8, utf16] = candidates.map(compress)
+  return utf16.stored.length < utf8.stored.length && utf16.unpackedLength <= maxUnpacked ? utf16 : utf8
+}
+
+function encodeUtf16(text: string): Uint8Array {
+  const out = new Uint8Array(text.length * 2)
+  for (let i = 0; i < text.length; i++) out.set(u16le(text.charCodeAt(i)), i * 2)
+  return out
+}
+
+function compress(packed: Uint8Array): PackedContainer {
+  const deflated = deflateSync(packed, { level: 9 })
+  if (deflated.length < packed.length) {
+    return { stored: deflated, compressed: true, unpackedLength: packed.length }
+  }
+  return { stored: packed, compressed: false, unpackedLength: packed.length }
+}
+
+/** 名前は渡された文字列をそのまま格納する(正規化や無害化はしない) */
+function joinFiles(files: StegoFile[], maxUnpacked: number): Uint8Array {
   if (files.length === 0) throw new StegoError('input', 'ファイルがありません')
   if (files.length > MAX_FILES) throw new StegoError('limit', `ファイル数が上限 ${MAX_FILES} を超えました`)
 
@@ -50,18 +81,13 @@ export function packContainer(files: StegoFile[], maxUnpacked = DEFAULT_MAX_UNPA
   }
   for (const file of files) parts.push(file.data)
 
-  const packed = concat(...parts)
-  const deflated = deflateSync(packed, { level: 9 })
-  if (deflated.length < packed.length) {
-    return { stored: deflated, compressed: true, unpackedLength: packed.length }
-  }
-  return { stored: packed, compressed: false, unpackedLength: packed.length }
+  return concat(...parts)
 }
 
 /**
- * コンテナを展開してファイル列に戻す。不正は原因によらず no-data にする。
+ * コンテナを展開して内容に戻す。不正は原因によらず no-data にする。
  */
-export function unpackContainer(stored: Uint8Array, compressed: boolean, unpackedLength: number): StegoFile[] {
+export function unpackContainer(stored: Uint8Array, compressed: boolean, unpackedLength: number): Content {
   try {
     if (!Number.isSafeInteger(unpackedLength) || unpackedLength < 0 || unpackedLength > 0xffffffff) throw noData()
 
@@ -83,7 +109,12 @@ export function unpackContainer(stored: Uint8Array, compressed: boolean, unpacke
     need(2)
     const count = raw[offset] | (raw[offset + 1] << 8)
     offset += 2
-    if (count === 0 || count > MAX_FILES) throw noData()
+    if (count === TEXT_UTF8 || count === TEXT_UTF16) {
+      const text = (count === TEXT_UTF8 ? decoder : utf16Decoder).decode(raw.subarray(offset))
+      if (text === '') throw noData()
+      return text
+    }
+    if (count > MAX_FILES) throw noData()
 
     const descriptors: { name: string; size: number }[] = []
     let total = 0

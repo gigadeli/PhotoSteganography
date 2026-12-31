@@ -1,3 +1,4 @@
+import { packContainer } from '../core/container.ts'
 import type { ImageKind } from '../core/stego.ts'
 import { CancelledError, Client, RequestError } from './client.ts'
 import {
@@ -41,6 +42,8 @@ export function setUpEmbed(): void {
   const amount = byId('embed-capacity')
   const edgeError = byId('edge-error')
   const automatic = byId<HTMLSelectElement>('kind').options[0]
+  const text = byId<HTMLTextAreaElement>('embed-text')
+  const enclosure = byId('embed-enclosure')
   const list = byId('embed-list')
   const result = byId('embed-result')
   const secret = secretFields('embed')
@@ -106,15 +109,21 @@ export function setUpEmbed(): void {
     }
   }
 
+  const isText = () => document.querySelector<HTMLInputElement>('input[name="content"]:checked')!.value === 'text'
+
   function describe(report: CapacityReport | null, problem = ''): void {
     latest = report
     latestProblem = problem
     caption.replaceChildren(...description, ...(problem === '' ? [] : [make('span', { className: 'problem' }, problem)]))
     automatic.textContent = report?.kind ? `自動(${KIND_NAMES[report.kind]})` : '自動'
 
-    const { capacity = 0, recommended = 0, stored = null } = report ?? {}
+    const { capacity = 0, recommended = 0 } = report ?? {}
+    // 文章は書くたびに変わるので、Worker に頼まずにここで数える
+    const stored = report === null ? null : !isText() ? report.stored : text.value === '' ? null : packContainer(text.value.toWellFormed()).stored.length
     const lines: HTMLElement[] = []
-    if (report !== null && stored === null) {
+    if (report !== null && isText()) {
+      lines.push(...describeText(text.value.length, stored, report))
+    } else if (report !== null && stored === null) {
       lines.push(make('span', {}, `${bytes(capacity)}まで入ります`))
       if (recommended < capacity) lines.push(make('span', {}, `きれいに仕上げるなら ${bytes(recommended)}まで`))
     } else if (stored !== null && stored > capacity) {
@@ -143,7 +152,7 @@ export function setUpEmbed(): void {
     describe(null)
     if (chosen === null) return
     try {
-      describe(await client.request('capacity', { image: photo, files, mode: chosen, settings: settings(chosen) }))
+      describe(await client.request('capacity', { image: photo, files: isText() ? [] : files, mode: chosen, settings: settings(chosen) }))
     } catch (error) {
       if (error instanceof CancelledError) return
       // 設定の誤りは、直す欄のそばに出す
@@ -194,6 +203,17 @@ export function setUpEmbed(): void {
   for (const element of document.querySelectorAll('input[name="mode"], #embed-details input, #embed-details select')) {
     element.addEventListener('change', () => void refresh())
   }
+  text.addEventListener('input', () => {
+    clearResult()
+    describe(latest, latestProblem)
+  })
+  for (const element of document.querySelectorAll('input[name="content"]')) {
+    element.addEventListener('change', () => {
+      text.hidden = !isText()
+      enclosure.hidden = isText()
+      void refresh()
+    })
+  }
   secret.onChange(clearResult)
   views.addEventListener('change', (event) => show((event.target as HTMLInputElement).value as 'before' | 'after'))
   byId('embed-cancel').addEventListener('click', () => client.cancel())
@@ -210,8 +230,12 @@ export function setUpEmbed(): void {
         const chosen = mode()
         if (photo === null) throw new RequestError('input', '写真を選んでください')
         if (chosen === null) throw new RequestError('input', '渡し方を選んでください')
-        if (files.length === 0) throw new RequestError('input', '入れるものを追加してください')
-        const request = { image: photo, files, mode: chosen, settings: settings(chosen), passphrase: secret.read() }
+        const content = isText() ? text.value.toWellFormed() : files
+        if (content.length === 0) {
+          if (isText()) text.focus()
+          throw new RequestError('input', isText() ? '文章を入力してください' : 'ファイルを追加してください')
+        }
+        const request = { image: photo, content, mode: chosen, settings: settings(chosen), passphrase: secret.read() }
         started = true
         return request
       },
@@ -229,6 +253,24 @@ export function setUpEmbed(): void {
       if (started && result.hidden) void refresh()
     })
   })
+}
+
+/** 文章の場合は、バイト数の代わりに、あと何文字書けるかで示す */
+function describeText(length: number, stored: number | null, { capacity, recommended }: CapacityReport): HTMLElement[] {
+  /** 目安なので、大きな数は 2 桁に丸める */
+  const about = (value: number) => `約 ${Number(value < 100 ? value : value.toPrecision(2)).toLocaleString('ja-JP')} 文字`
+  if (stored === null) {
+    // 日本語は 1 文字 2 バイト。先頭の 2 バイトは、文章であることを示すために使う
+    const fits = (limit: number) => about(Math.max(0, Math.floor((limit - 2) / 2)))
+    const lines = [make('span', {}, `日本語で${fits(capacity)}まで入ります`)]
+    if (recommended < capacity) lines.push(make('span', {}, `きれいに仕上げるなら${fits(recommended)}まで`))
+    return lines
+  }
+  const perCharacter = Math.max(1, (stored - 2) / length)
+  if (stored > capacity) return [make('span', { className: 'problem' }, `${about(Math.ceil((stored - capacity) / perCharacter))}多すぎます`)]
+  const lines = [make('span', {}, `あと${about(Math.floor((capacity - stored) / perCharacter))}`)]
+  if (stored > recommended) lines.push(make('span', {}, HEAVY_NOTE))
+  return lines
 }
 
 /** 形式に合う拡張子を付け、元の写真と取り違えない名前にする */

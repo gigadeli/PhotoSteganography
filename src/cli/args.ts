@@ -31,7 +31,9 @@ export interface KindArgs {
 export interface EmbedArgs extends PassArgs, CoverArgs, SnsArgs, KindArgs {
   command: 'embed'
   image: string
+  /** `text` があれば空 */
   files: string[]
+  text: string | undefined
   output: string
   mode: Mode | undefined
   /** 指定されたオプションの名前。モードを決めた後の検査に使う */
@@ -48,6 +50,7 @@ export interface CapacityArgs extends CoverArgs, SnsArgs, KindArgs {
   command: 'capacity'
   image: string
   files: string[]
+  text: string | undefined
 }
 
 export interface ProbeMakeArgs extends SnsArgs {
@@ -78,6 +81,7 @@ const PASS_OPTIONS = { 'pass-file': text, 'no-passphrase': flag }
 const COVER_OPTIONS = { 'strip-extras': flag, 'strip-metadata': flag, 'discard-provenance': flag }
 const SNS_OPTIONS = { robust: flag, 'max-edge': text, background: text }
 const KIND_OPTIONS = { kind: text }
+const CONTENT_OPTIONS = { text }
 
 type Values = Record<string, string | boolean | undefined>
 
@@ -115,6 +119,14 @@ function requireImage(positionals: string[]): string {
 function onlyImage(positionals: string[]): string {
   if (positionals.length > 1) throw new UsageError('引数が多すぎます(画像ファイルは 1 つだけ指定してください)')
   return requireImage(positionals)
+}
+
+/** 画像の後のファイルと `--text` は、どちらか一方だけを受け付ける */
+function contentArgs(values: Values, positionals: string[]): { files: string[]; text: string | undefined } {
+  const files = positionals.slice(1)
+  const given = value(values, 'text')
+  if (given !== undefined && files.length > 0) throw new UsageError('--text とファイルは同時に指定できません')
+  return { files, text: given }
 }
 
 function passArgs(values: Values): PassArgs {
@@ -174,12 +186,16 @@ function parseEmbed(args: string[]): CliArgs {
     ...COVER_OPTIONS,
     ...SNS_OPTIONS,
     ...KIND_OPTIONS,
+    ...CONTENT_OPTIONS,
     mode: text,
   })
   if (parsed === null) return { command: 'help' }
   const { values, positionals } = parsed
   const image = requireImage(positionals)
-  if (positionals.length === 1) throw new UsageError('埋め込むファイルを 1 つ以上指定してください')
+  const content = contentArgs(values, positionals)
+  if (content.files.length === 0 && content.text === undefined) {
+    throw new UsageError('埋め込むファイルを 1 つ以上指定するか、--text で文章を指定してください')
+  }
   const mode = value(values, 'mode')
   if (mode !== undefined && mode !== 'file' && mode !== 'sns') {
     throw new UsageError('--mode は file か sns を指定してください')
@@ -187,7 +203,7 @@ function parseEmbed(args: string[]): CliArgs {
   return {
     command: 'embed',
     image,
-    files: positionals.slice(1),
+    ...content,
     output: requireOutput(values),
     mode,
     given: Object.keys(values),
@@ -206,13 +222,13 @@ function parseExtract(args: string[]): CliArgs {
 }
 
 function parseCapacity(args: string[]): CliArgs {
-  const parsed = parse(args, { ...COVER_OPTIONS, ...SNS_OPTIONS, ...KIND_OPTIONS })
+  const parsed = parse(args, { ...COVER_OPTIONS, ...SNS_OPTIONS, ...KIND_OPTIONS, ...CONTENT_OPTIONS })
   if (parsed === null) return { command: 'help' }
   const { values, positionals } = parsed
   return {
     command: 'capacity',
     image: requireImage(positionals),
-    files: positionals.slice(1),
+    ...contentArgs(values, positionals),
     ...coverArgs(values),
     ...snsArgs(values),
     ...kindArgs(values),

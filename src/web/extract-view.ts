@@ -1,4 +1,4 @@
-import type { StegoFile } from '../core/container.ts'
+import type { Content, StegoFile } from '../core/container.ts'
 import { safeFileNames } from '../core/filename.ts'
 import { Client, RequestError } from './client.ts'
 import { byId, bytes, describePhoto, make, onFiles, preview, runTask, SavedFiles, secretFields, showMessage } from './dom.ts'
@@ -37,7 +37,7 @@ export function setUpExtract(): void {
       },
       async (request) => {
         try {
-          showFiles(result, saved, await client.request('extract', request))
+          showContent(result, saved, await client.request('extract', request))
         } catch (error) {
           if (!(error instanceof RequestError) || error.code !== 'no-data') throw error
           throw new RequestError('no-data', `${error.message}。SNS の写真なら、元の大きさで保存し直してみてください`)
@@ -47,6 +47,32 @@ export function setUpExtract(): void {
       busy = false
     })
   })
+}
+
+function showContent(result: HTMLElement, saved: SavedFiles, content: Content): void {
+  if (typeof content === 'string') showText(result, saved, content)
+  else showFiles(result, saved, content)
+}
+
+/** これより長い文章は、画面に出さずに保存だけできるようにする */
+const MAX_SHOWN = 200_000
+
+function showText(result: HTMLElement, saved: SavedFiles, text: string): void {
+  saved.clear(result)
+  const save = saved.link('文章.txt', new TextEncoder().encode(text), 'ファイルに保存', 'plain')
+  if (text.length > MAX_SHOWN) {
+    result.replaceChildren(make('h2', {}, '長い文章を取り出しました'), save)
+  } else {
+    const letter = make('textarea', { value: text, readOnly: true, ariaLabel: '取り出した文章' })
+    const copy = make('button', { type: 'button', className: 'primary' }, 'コピー')
+    copy.addEventListener('click', async () => {
+      const copied = await navigator.clipboard.writeText(text).then(() => true, () => false)
+      copy.textContent = copied ? 'コピーしました' : 'コピーできません。選択した文章を手動でコピーしてください'
+      if (!copied) letter.select()
+    })
+    result.replaceChildren(make('h2', {}, '取り出しました'), letter, make('div', { className: 'actions' }, copy, save))
+  }
+  result.hidden = false
 }
 
 function showFiles(result: HTMLElement, saved: SavedFiles, files: StegoFile[]): void {

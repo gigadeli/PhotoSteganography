@@ -57,6 +57,7 @@ ul {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -339,6 +340,7 @@ input[type='checkbox'] {
 input[type='password'],
 input[type='text'],
 input[type='number'],
+textarea,
 select {
   width: 100%;
   height: 2.4rem;
@@ -347,6 +349,27 @@ select {
   border-radius: 2px;
   background: var(--paper);
   font-size: 1rem;
+}
+
+/* Edge が付ける表示ボタンは「文字を表示」と重なるので消す */
+::-ms-reveal {
+  display: none;
+}
+
+textarea {
+  display: block;
+  height: auto;
+  min-height: 5.4rem;
+  max-height: 16rem;
+  padding: 0.5rem 0.6rem;
+  resize: vertical;
+  field-sizing: content;
+  line-height: 1.6;
+}
+
+.enclosure {
+  display: grid;
+  gap: 0.6rem;
 }
 
 input[type='color'] {
@@ -470,7 +493,8 @@ summary:focus-visible {
   border-top: 2px solid var(--ink);
 }
 
-.submit {
+.submit,
+.actions {
   display: flex;
   gap: 1.25rem;
   align-items: center;

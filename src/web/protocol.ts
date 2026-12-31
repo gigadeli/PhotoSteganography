@@ -1,5 +1,5 @@
 /** 画面と Worker の間でやり取りする内容 */
-import type { CoverOptions, ImageKind, StegoErrorCode, StegoFile } from '../core/stego.ts'
+import type { Content, CoverOptions, ImageKind, StegoErrorCode } from '../core/stego.ts'
 
 export type Mode = 'file' | 'sns'
 
@@ -34,14 +34,14 @@ export interface EmbedReport {
 
 export interface Requests {
   capacity: { image: File; files: File[]; mode: Mode; settings: ImageSettings }
-  embed: { image: File; files: File[]; mode: Mode; settings: ImageSettings; passphrase: string | null }
+  embed: { image: File; content: string | File[]; mode: Mode; settings: ImageSettings; passphrase: string | null }
   extract: { image: File; passphrase: string | null }
 }
 
 export interface Responses {
   capacity: CapacityReport
   embed: EmbedReport
-  extract: StegoFile[]
+  extract: Content
 }
 
 export type Method = keyof Requests

@@ -1,6 +1,6 @@
 /** 固定テストベクトルの値を、埋め込み済みの画像から計算し直す */
 import { concat, fromBits, toBits } from '../src/core/bytes.ts'
-import type { StegoFile } from '../src/core/container.ts'
+import type { Content } from '../src/core/container.ts'
 import { associatedData, fileKeys, open, publicKey, type Passphrase } from '../src/core/crypto.ts'
 import { extractElements } from '../src/core/file-mode.ts'
 import { readJpegElements } from '../src/core/jpeg/cover.ts'
@@ -20,8 +20,9 @@ async function sha256(data: ArrayBufferView): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))))
 }
 
-export const describeFiles = (files: StegoFile[]) =>
-  Promise.all(files.map(async ({ name, data }) => ({ name, size: data.length, sha256: await sha256(data) })))
+/** 文章は、名前のない 1 件の UTF-8 として表す */
+export const describeFiles = (content: Content) =>
+  Promise.all((typeof content === 'string' ? [{ name: '', data: new TextEncoder().encode(content) }] : content).map(async ({ name, data }) => ({ name, size: data.length, sha256: await sha256(data) })))
 
 export async function describeFile(image: Uint8Array, passphrase: Passphrase) {
   const elements = isPng(image) ? readPngElements(image) : readJpegElements(image)

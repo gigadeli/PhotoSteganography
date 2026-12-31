@@ -166,7 +166,7 @@ export async function runTask<T>(
   }
 
   const controls = [
-    ...byId(`panel-${prefix}`).querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button, input, select'),
+    ...byId(`panel-${prefix}`).querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('button, input, select, textarea'),
   ].filter((control) => control !== cancel && !control.disabled)
   for (const control of controls) control.disabled = true
   cancel.hidden = false

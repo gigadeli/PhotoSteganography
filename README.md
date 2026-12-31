@@ -43,6 +43,7 @@ node src/cli/main.ts probe make $img -o probe.jpg
 node src/cli/main.ts probe read probe.jpg
 ```
 
+- ファイルの代わりに `--text "文章"` で文章を直接入れられます(コマンドの履歴に残ります)。取り出すと画面に表示されます。
 - `--mode` は `file` か `sns` です。省略すると端末で用途を尋ね、対話できない環境ではエラーになります。
 - パスフレーズは端末で尋ねられます(入力は表示されない)。`--pass-file <パス>`(UTF-8、4 KiB まで、BOM なし)でも指定でき、`--no-passphrase` は誰でも取り出せる公開モードです(上の例はそのまま動かせるよう `--no-passphrase` を使っています)。
 - 出力ファイルは既存のものを上書きしません。
@@ -56,7 +57,7 @@ node src/cli/main.ts probe read probe.jpg
 npm run web
 ```
 
-ビルドとプレビューが実行され、表示された localhost の URL をブラウザーで開くと GUI が使えます。画面は「埋め込む」「取り出す」の 2 つです。開発中は `npm run web:dev` を使います。
+ビルドとプレビューが実行され、表示された localhost の URL をブラウザーで開くと GUI が使えます。画面は「埋め込む」「取り出す」の 2 つです。入れるものは、画面に書いた文章か、ファイルを選べます。開発中は `npm run web:dev` を使います。
 
 ## 守られること、守られないこと
 

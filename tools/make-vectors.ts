@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { sharpCodec } from '../src/cli/sharp-codec.ts'
-import { packContainer, type StegoFile } from '../src/core/container.ts'
+import { packContainer, type Content, type StegoFile } from '../src/core/container.ts'
 import { Stream, type Passphrase } from '../src/core/crypto.ts'
 import { embedElements } from '../src/core/file-mode.ts'
 import { openJpegCover } from '../src/core/jpeg/cover.ts'
@@ -44,12 +44,13 @@ async function photo(width: number, height: number): Promise<Uint8Array> {
   return new Uint8Array(await image.jpeg({ quality: 85 }).toBuffer())
 }
 
-const fileCases: { image: string; source: Uint8Array; files: StegoFile[]; passphrase: Passphrase }[] = [
+const fileCases: { image: string; source: Uint8Array; files: Content; passphrase: Passphrase }[] = [
   { image: 'file-rgb.png', source: samplePng(96, 64), files: [memo, empty], passphrase: 'correct horse がぎぐ' },
   { image: 'file-rgba.png', source: samplePng(120, 80, { channels: 4 }), files: [binary], passphrase: null },
   // 本文の要素が 100 万を超え、2 つのセグメントに分かれる
   { image: 'file-segments.png', source: samplePng(700, 500, { pixels: smooth(700, 500) }), files: [binary, memo], passphrase: '区切り' },
   { image: 'file-420.jpg', source: await photo(240, 160), files: [memo, binary], passphrase: 'パスフレーズ' },
+  { image: 'file-text.png', source: samplePng(96, 64), files: 'https://example.com/?q=stego', passphrase: '文章' },
 ]
 const file = []
 for (const [i, { image, source, files, passphrase }] of fileCases.entries()) {
@@ -61,13 +62,18 @@ for (const [i, { image, source, files, passphrase }] of fileCases.entries()) {
 }
 
 const sns = []
-for (const [i, size] of [128, 256].entries()) {
+const snsCases: { size: number; step: number; content: Content }[] = [
+  { size: 128, step: STEPS[0], content: [memo] },
+  { size: 256, step: STEPS[1], content: [memo] },
+  { size: 96, step: STEPS[0], content: '駅前の時計台に十時' },
+]
+for (const [i, { size, step, content }] of snsCases.entries()) {
   const image = `sns-${size}.jpg`
   const passphrase = i === 0 ? 'SNS の鍵' : null
   const pixels = await sharpCodec.decode(await photo(768, 512))
   const grid = snsGrid(pixels)!
-  const frame = await buildFrame(grid, size, packContainer([memo]), passphrase, salt(10 + i))
-  const output = await sharpCodec.encodeJpeg(embedFrame(pixels, { grid, step: STEPS[i], frame }))
+  const frame = await buildFrame(grid, size, packContainer(content), passphrase, salt(10 + i))
+  const output = await sharpCodec.encodeJpeg(embedFrame(pixels, { grid, step, frame }))
   writeFileSync(path.join(folder, image), output)
   sns.push({ image, passphrase, ...(await describeSns(output, passphrase, sharpCodec)) })
 }

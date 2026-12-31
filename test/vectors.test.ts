@@ -19,8 +19,8 @@ const python = ['.venv/Scripts/python.exe', '.venv/bin/python'].map((p) => path.
 describe('固定テストベクトル', () => {
   it('必要な種類のベクトルがそろっている', () => {
     const names = (list: { image: string }[]) => list.map((vector) => vector.image)
-    expect(names(file)).toEqual(['file-rgb.png', 'file-rgba.png', 'file-segments.png', 'file-420.jpg'])
-    expect(names(sns)).toEqual(['sns-128.jpg', 'sns-256.jpg'])
+    expect(names(file)).toEqual(['file-rgb.png', 'file-rgba.png', 'file-segments.png', 'file-420.jpg', 'file-text.png'])
+    expect(names(sns)).toEqual(['sns-128.jpg', 'sns-256.jpg', 'sns-96.jpg'])
     expect(file.find((v: { image: string }) => v.image === 'file-segments.png').segments).toHaveLength(2)
   })
 

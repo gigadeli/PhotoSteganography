@@ -44,6 +44,7 @@ const VERSION = '0.1.0'
 
 const USAGE = `使い方:
   stego embed <画像> <ファイル...> -o <出力> [--mode file|sns]
+  stego embed <画像> --text <文章> -o <出力> [--mode file|sns]
   stego extract <画像> [-d <フォルダー>]
   stego capacity <画像> [ファイル...]
   stego probe make <画像> -o <出力.jpg>
@@ -56,12 +57,14 @@ const USAGE = `使い方:
   どちらも指定しない場合は端末で尋ねる(入力は表示しない)
 
 embed:
+  --text <文章>         ファイルの代わりに文章を入れる(コマンドの履歴に残る)
   -o, --output <出力>   出力画像。既存のファイルは上書きしない
   --mode file|sns       file: ファイルのまま送る。大容量だが、再圧縮や縮小で失われる
                         sns:  再エンコードするサイトに投稿する。短いテキスト向け(数百バイトまで)。出力は JPEG
                         省略すると尋ねる(対話できない環境ではエラー)
 
 extract:
+  文章が入っていれば、標準出力に表示する(ファイルは作らない)
   -d, --dir <フォルダー>  保存先(既定は現在のフォルダー)
 
 ファイルモード(embed、capacity):
@@ -119,6 +122,11 @@ function printableName(name: string): string {
   return name.replace(/[\u0000-\u001F\u007F-\u009F\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g, '')
 }
 
+/** 端末を操作する制御文字と、文字の並びを変える文字を除く。改行とタブは残す */
+function printableText(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+}
+
 async function chooseMode(): Promise<Mode> {
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
     throw new UsageError('--mode を指定してください(対話できない環境では file か sns を指定)')
@@ -166,13 +174,13 @@ async function runEmbed(args: EmbedArgs): Promise<number> {
   const image = await readImageFile(args.image)
   if (mode === 'sns') checkJpegExtension(args.output)
   else checkOutputExtension(image, args.output)
-  const files = await readInputFiles(args.files)
+  const content = args.text ?? (await readInputFiles(args.files))
   const passphrase = await resolvePassphrase('embed', args)
 
   if (mode === 'file') {
     const stc = new NodeStcPool()
     const kind = args.kind ?? (await identify(image, sharpCodec))
-    const result = await embed(image, files, { passphrase, ...args, kind, stc }).finally(() => stc.close())
+    const result = await embed(image, content, { passphrase, ...args, kind, stc }).finally(() => stc.close())
     await writeOutputFile(args.output, result.image)
     print(`出力: ${args.output}`)
     printKind(kind, args.kind)
@@ -182,7 +190,7 @@ async function runEmbed(args: EmbedArgs): Promise<number> {
     return 0
   }
 
-  const result = await embedSns(image, files, { passphrase, ...snsOptions(args) })
+  const result = await embedSns(image, content, { passphrase, ...snsOptions(args) })
   await writeOutputFile(args.output, result.image)
   print(`出力: ${args.output}(${count(result.image.length)} バイト)`)
   print(`埋め込み量: ${count(result.stored)} / ${count(result.capacity)} バイト`)
@@ -196,6 +204,12 @@ async function runExtract(args: ExtractArgs): Promise<number> {
   const image = await readImageFile(args.image)
   const passphrase = await resolvePassphrase('extract', args)
   const files = await extract(image, { passphrase, codec: sharpCodec })
+  if (typeof files === 'string') {
+    // ほかのプログラムに渡すときは、1 文字も変えない
+    if (process.stdout.isTTY === true) print(printableText(files))
+    else process.stdout.write(files)
+    return 0
+  }
   const names = safeFileNames(files.map((file) => file.name))
   await writeExtractedFiles(args.dir, files, names)
 
@@ -208,14 +222,15 @@ async function runExtract(args: ExtractArgs): Promise<number> {
 
 async function runCapacity(args: CapacityArgs): Promise<number> {
   const image = await readImageFile(args.image)
-  const stored = args.files.length === 0 ? null : storedSize(await readInputFiles(args.files))
+  const content = args.text ?? (await readInputFiles(args.files))
+  const stored = content.length === 0 ? null : storedSize(content)
   const verdict = (limit: number) => (stored === null ? '' : stored <= limit ? ' → 入ります' : ' → 入りません')
   let largest = -1
   let failure: unknown
 
   const kind = args.kind ?? (await identify(image, sharpCodec))
   printKind(kind, args.kind)
-  if (stored !== null) print(`ファイルの圧縮後のサイズ: ${count(stored)} バイト`)
+  if (stored !== null) print(`圧縮後のサイズ: ${count(stored)} バイト`)
   try {
     const result = capacity(image, args)
     largest = result.capacity

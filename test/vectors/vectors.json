@@ -139,6 +139,37 @@
           "sha256": "9554dc579ad709ae400ca74e38caca4933b9000513b0e1e8ff8ac56b8b4632ee"
         }
       ]
+    },
+    {
+      "image": "file-text.png",
+      "passphrase": "文章",
+      "format": 1,
+      "width": 96,
+      "height": 64,
+      "n": 18432,
+      "salt": "7cb648683fb2777a6a61c86bd37dcf72",
+      "saltPositions": "267300d096d8a1fa7df86d5a4765d7a7030b1c0ad21b4965c2679b42f7178442",
+      "keys": {
+        "headerKey": "b66ba046d7d33628497c26089fdebbc3a8c9f141b47bf79e9e1f52c7c18f324a",
+        "headerNonce": "9b5444a4d210a05349cefe76609773c0e4fba5259361f3e5",
+        "bodyKey": "a0e9971010504b499fb16eff56f2502c7193519ebbfdbc319cfac415e9d58f28",
+        "bodyNonce": "33bdfe55ccb7b2b37ce2f0da9c49abc08bf71d7ffa7ca91d",
+        "permutationKey": "25ddbec2a58fe58d0db9d221fbea54ddd639ac026b8d799f67b4434a404df5ad"
+      },
+      "permutation": "50d2f600bf2aee3f4727f9567c2290cba1929d5a06f9474402871dbf8533e1fe",
+      "sealedHeader": "8299bb24247eb8c368775fe4e3aa2a942e28a904dd3bada85796c7611377d2ed",
+      "header": "010001002e0000001e00000000000000",
+      "sealedBody": "f41cad346a39d12df59ef778ad52dceadc9e10a21f617091c74a21110c0aa070",
+      "segments": [
+        "e6207b90070e81c168d98ec22b9e607e821b4bbcd9991b8ccab5238b21362a6f"
+      ],
+      "files": [
+        {
+          "name": "",
+          "size": 28,
+          "sha256": "fa2eca4bf77707e9dc20e565922b706c3cc8353b4447cb80bce568d034931f26"
+        }
+      ]
     }
   ],
   "sns": [
@@ -177,6 +208,25 @@
           "name": "日本語 📷.txt",
           "size": 600,
           "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    },
+    {
+      "image": "sns-96.jpg",
+      "passphrase": null,
+      "columns": 28,
+      "rows": 19,
+      "coefficients": 5,
+      "dither": "d4348932952e482b86788fad877e8d7a9d815affdbb8b8dc029f6af045d7b5a8",
+      "order": "e7b30f3e16df037f308774c38476bf9c34f69b6cf322b2011ae97bb70045499c",
+      "layoutKey": "4729c2b9aa7213b00fbbdf3151cf922081878a7b06052359821787fa68c11427",
+      "frame": "7e31e33d900e923e08a5763597acb55f0cb3ca03fd0ea7796d3eb04265c1fc1debe29c0014f7ba35113f9d453f6c8b08b86fd54df094466248443e0a6ebca9ca0621aee09476bde033b39034e04ba534d365fc31a8a82b814ef88fa82a5fc276",
+      "code": "ac7a57781c899082b3f5b35d2812c6c63b846f7b7f9908730f46748066732ae9",
+      "files": [
+        {
+          "name": "",
+          "size": 27,
+          "sha256": "027ff961f3e7b8fc2e29efea420f44fa13f1e7fb43e9c436fffcffd97cd32e1c"
         }
       ]
     }
