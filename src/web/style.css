@@ -1,0 +1,477 @@
+:root {
+  --table: #dfe5ea;
+  --paper: #f8fafb;
+  --ink: #17233f;
+  --faded: #46566a;
+  --backprint: #b9c6d2;
+  --pencil: #2447bd;
+  --on-pencil: #ffffff;
+  --stamp: #a8242c;
+  --well: #cfd8df;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --table: #101825;
+    --paper: #1b2536;
+    --ink: #e3eaf2;
+    --faded: #a2b1c3;
+    --backprint: #3d4d63;
+    --pencil: #93adff;
+    --on-pencil: #0e1830;
+    --stamp: #ff9a98;
+    --well: #0a101a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--table);
+  color: var(--ink);
+  font-family: 'BIZ UDPGothic', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+p,
+ul,
+h2,
+fieldset,
+legend {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--pencil);
+  outline-offset: 2px;
+}
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 2rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.5rem 1rem;
+}
+
+.name {
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.tabs button {
+  padding: 0.35rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--table);
+}
+
+.offline {
+  margin-left: auto;
+  color: var(--faded);
+  font-size: 0.875rem;
+}
+
+/* 左が写真の表、右が裏。1 枚の印画紙として並べる */
+.print {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(20rem, 1fr);
+  max-width: 76rem;
+  margin: 0 auto 3rem;
+  padding: 0 1.5rem;
+}
+
+.front {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+}
+
+.photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: min(32rem, 70vh);
+  overflow: hidden;
+  border-radius: 3px 0 0 3px;
+  background: var(--well);
+  cursor: pointer;
+}
+
+.photo:has(input:focus-visible),
+.attach:has(input:focus-visible) {
+  outline: 3px solid var(--pencil);
+  outline-offset: 2px;
+}
+
+.photo:has(input:disabled),
+.attach:has(input:disabled) {
+  cursor: progress;
+}
+
+.photo.over,
+.attach.over {
+  box-shadow: inset 0 0 0 4px var(--pencil);
+}
+
+.photo input,
+.attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.photo img,
+.photo canvas {
+  grid-area: 1 / 1;
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+}
+
+.photo canvas {
+  pointer-events: none;
+}
+
+.empty {
+  display: grid;
+  gap: 0.25rem;
+  padding: 2rem;
+  text-align: center;
+  color: var(--faded);
+}
+
+.empty strong {
+  color: var(--ink);
+  font-size: 1.6rem;
+  line-height: 1.4;
+}
+
+.caption {
+  min-height: 3.4em;
+  padding: 0.6rem 0.75rem 0 0;
+  color: var(--faded);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.caption.over {
+  color: var(--stamp);
+}
+
+.back {
+  display: grid;
+  align-content: start;
+  gap: 2rem;
+  padding: 2rem 2.25rem 2.5rem;
+  border-radius: 0 3px 3px 0;
+  background: var(--paper);
+}
+
+.field {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.field legend,
+.field h2,
+.field summary {
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.field h2,
+.field summary {
+  margin-bottom: 0;
+}
+
+.field summary {
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.choice,
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+  cursor: pointer;
+}
+
+.choice input,
+.check input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.28rem 0 0;
+  accent-color: var(--pencil);
+}
+
+.check {
+  grid-template-columns: auto auto 1fr;
+}
+
+.choice strong {
+  display: block;
+  font-weight: 600;
+}
+
+.choice span span {
+  display: block;
+  color: var(--faded);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+/* 記入欄は、はがきの罫線のように下線だけで示す */
+.secret,
+.field > div[data-for] {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.secret {
+  padding-left: 1.8rem;
+}
+
+.secret label:not(.check),
+.field > div[data-for] > label:not(.check) {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.875rem;
+}
+
+.field > div[data-for] {
+  padding-top: 0.75rem;
+}
+
+input[type='password'],
+input[type='text'],
+input[type='number'],
+select {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.1rem;
+  border: 0;
+  border-bottom: 2px solid var(--faded);
+  border-radius: 0;
+  background: transparent;
+  font-size: 1rem;
+}
+
+select option {
+  background: var(--paper);
+}
+
+input:disabled {
+  opacity: 0.5;
+}
+
+.attach {
+  position: relative;
+  justify-self: start;
+  padding: 0.45rem 1.1rem;
+  border: 2px solid var(--pencil);
+  border-radius: 4px;
+  color: var(--pencil);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.files {
+  display: grid;
+  list-style: none;
+}
+
+.files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--backprint);
+}
+
+.files .title {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.files .size {
+  color: var(--faded);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plain,
+.files button,
+.files a {
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--pencil);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.submit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.primary {
+  display: inline-block;
+  padding: 0.7rem 1.6rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--pencil);
+  color: var(--on-pencil);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.message:empty {
+  display: none;
+}
+
+.message.error {
+  padding-left: 0.9rem;
+  border-left: 4px solid var(--stamp);
+  color: var(--stamp);
+}
+
+.result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 1rem;
+  justify-items: start;
+  padding-top: 1.5rem;
+  border-top: 2px solid var(--ink);
+}
+
+.result:focus {
+  outline: none;
+}
+
+.result h2 {
+  font-size: 1.35rem;
+  line-height: 1.4;
+}
+
+.result h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.result .files {
+  width: 100%;
+}
+
+.notes {
+  display: grid;
+  gap: 0.4rem;
+  padding-left: 1.2rem;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.trials {
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.trials th,
+.trials td {
+  padding: 0.2rem 1.5rem 0.2rem 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.trials .lost {
+  color: var(--stamp);
+}
+
+@media (max-width: 52rem) {
+  .offline {
+    margin-left: 0;
+  }
+
+  .print {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+
+  .front {
+    position: static;
+  }
+
+  .photo {
+    min-height: 13rem;
+    border-radius: 0;
+  }
+
+  .photo img,
+  .photo canvas {
+    max-height: 50vh;
+  }
+
+  .caption {
+    min-height: 0;
+    padding: 0.6rem 1.25rem 1rem;
+  }
+
+  .back {
+    border-radius: 0;
+    padding: 1.5rem 1.25rem 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photo canvas {
+    transition: opacity 0.4s;
+  }
+}

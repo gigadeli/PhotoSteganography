@@ -1,0 +1,320 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import type { Page } from 'playwright-core'
+import sharp from 'sharp'
+import { build, preview, type PreviewServer } from 'vite'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { sharpCodec } from '../src/cli/sharp-codec.ts'
+import { TRANSFORMS } from '../src/core/sns/simulate.ts'
+import { embed, embedSns, extract, type SnsProfile } from '../src/core/stego.ts'
+import { launchBrowser } from './browser.ts'
+import { randomData, samplePng, scene } from './helpers.ts'
+import { describeFiles } from './vectors.ts'
+
+const root = path.join(import.meta.dirname, '..')
+const vectors = path.join(root, 'test/vectors')
+
+const browser = await launchBrowser()
+
+describe.skipIf(browser === null)('ブラウザ', () => {
+  let server: PreviewServer
+  let page: Page
+  let folder: string
+  const problems: string[] = []
+  const passphrase = 'ブラウザとの相互運用'
+  const files = [{ name: 'メモ.txt', data: randomData(300, 6) }]
+
+  beforeAll(async () => {
+    folder = mkdtempSync(path.join(tmpdir(), 'stego-web-'))
+    await build({ root: path.join(root, 'src/web'), configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: path.join(folder, 'site') } })
+    server = await preview({ root, configFile: false, logLevel: 'error', build: { outDir: path.join(folder, 'site') }, preview: { port: 0 } })
+    page = await browser!.newPage()
+    page.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
+    page.on('pageerror', (error) => problems.push(String(error)))
+    const origin = server.resolvedUrls!.local[0]
+    // 同じサイトの中でも、ページを開くための静的なファイルのほかは読みに行かない
+    page.on('request', (request) => {
+      const url = request.url()
+      const known = url === origin || /^assets\/index-[\w-]+\.(js|css)$/.test(url.slice(origin.length))
+      if (!/^(blob:|data:)/.test(url) && !(url.startsWith(origin) && known)) problems.push(`想定外の通信: ${url}`)
+    })
+    await page.goto(origin)
+  }, 120_000)
+
+  afterAll(async () => {
+    await browser?.close()
+    await server?.close()
+    rmSync(folder, { recursive: true, force: true })
+  })
+
+  const asUpload = (name: string, data: Uint8Array) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) })
+
+  async function savedBy(click: () => Promise<void>): Promise<Uint8Array> {
+    const [download] = await Promise.all([page.waitForEvent('download'), click()])
+    return new Uint8Array(readFileSync(await download.path()))
+  }
+
+  async function embedInBrowser(name: string, image: Uint8Array, mode: 'file' | 'sns', profile = ''): Promise<Uint8Array> {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload(name, image))
+    await page.check(`input[name="mode"][value="${mode}"]`)
+    await page.setInputFiles('#embed-files', files.map((file) => asUpload(file.name, file.data)))
+    await page.fill('#embed-passphrase', passphrase)
+    await page.fill('#embed-confirm', passphrase)
+    if (profile !== '') {
+      await page.click('#embed-details summary')
+      await page.selectOption('#profile', profile)
+    }
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden]), #embed-message.error')
+    expect(await page.textContent('#embed-message')).toBe('')
+    return savedBy(() => page.click('#embed-result a'))
+  }
+
+  async function extractInBrowser(name: string, image: Uint8Array, pass: string | null) {
+    if (await page.isHidden('#panel-extract')) await page.click('#tab-extract')
+    await page.setInputFiles('#extract-image', asUpload(name, image))
+    await page.check(`input[name="extract-lock"][value="${pass === null ? 'public' : 'passphrase'}"]`)
+    if (pass !== null) await page.fill('#extract-passphrase', pass)
+    await page.click('#extract-submit')
+    await page.waitForSelector('#extract-result:not([hidden]), #extract-message.error')
+    if (await page.isHidden('#extract-result')) throw new Error((await page.textContent('#extract-message'))!)
+    const links = await page.locator('#extract-result .files a').all()
+    const restored = []
+    for (const link of links) {
+      restored.push({ name: (await link.getAttribute('download'))!, data: await savedBy(() => link.click()) })
+    }
+    return restored
+  }
+
+  const photo = (width: number, height: number) =>
+    sharp(scene(width, height, 3), { raw: { width, height, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+
+  it.each(['photo.png', 'photo.jpg'])('ファイルモードの %s を、CLI と相互に読める', async (name) => {
+    const image = name.endsWith('.png') ? samplePng(240, 160) : new Uint8Array(await photo(400, 300))
+    expect(await extract(await embedInBrowser(name, image, 'file'), { passphrase })).toEqual(files)
+    const { image: output } = await embed(image, files, { passphrase })
+    expect(await extractInBrowser(name, output, passphrase)).toEqual(files)
+  })
+
+  it.each(['standard', 'low-resolution'] as SnsProfile[])(
+    'SNS モード(%s)を、4 通りの組み合わせと §9.7 の各変換で読める',
+    async (profile) => {
+      const image = new Uint8Array(await photo(2400, 1500))
+      const outputs = {
+        browser: await embedInBrowser('photo.jpg', image, 'sns', profile),
+        node: (await embedSns(image, files, { passphrase, codec: sharpCodec, profile })).image,
+      }
+      for (const [source, output] of Object.entries(outputs)) {
+        const posts = [{ name: '変換なし', data: output }]
+        for (const { name, transform } of TRANSFORMS) posts.push({ name, data: await sharpCodec.transform(output, transform) })
+        for (const { name, data } of posts) {
+          expect(await extract(data, { passphrase, codec: sharpCodec }), `${source} → node: ${name}`).toEqual(files)
+          expect(await extractInBrowser('post', data, passphrase), `${source} → browser: ${name}`).toEqual(files)
+        }
+      }
+    },
+    300_000,
+  )
+
+  it('固定テストベクトルを読める', async () => {
+    const { file, sns } = JSON.parse(readFileSync(path.join(vectors, 'vectors.json'), 'utf8'))
+    for (const vector of [...file, ...sns]) {
+      const restored = await extractInBrowser(vector.image, readFileSync(path.join(vectors, vector.image)), vector.passphrase)
+      expect(await describeFiles(restored), vector.image).toEqual(vector.files)
+    }
+  })
+
+  it('誤ったパスフレーズ、渡し方の未選択、パスフレーズの空欄では、結果を出さない', async () => {
+    const { image } = await embed(samplePng(240, 160), files, { passphrase })
+    await expect(extractInBrowser('a.png', image, '違う')).rejects.toThrow('取り出せませんでした')
+
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.setInputFiles('#embed-files', asUpload('a.txt', files[0].data))
+    await page.click('#embed-submit')
+    expect(await page.textContent('#embed-message')).toContain('渡し方')
+    await page.check('input[name="mode"][value="file"]')
+    await page.click('#embed-submit')
+    expect(await page.textContent('#embed-message')).toContain('パスフレーズを入力')
+    await page.fill('#embed-passphrase', 'a')
+    await page.fill('#embed-confirm', 'b')
+    await page.click('#embed-submit')
+    expect(await page.textContent('#embed-message')).toContain('一致しません')
+    expect(await page.isHidden('#embed-result')).toBe(true)
+  })
+
+  it('容量を超えると、埋め込む前に知らせる', async () => {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.check('input[name="mode"][value="file"]')
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('まで入ります'))
+    await page.setInputFiles('#embed-files', asUpload('big.bin', randomData(50_000)))
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('入りきりません'))
+  })
+
+  /** 結果が出る前の状態で止めておくための、時間のかかる写真 */
+  const slow = async () => new Uint8Array(await photo(3000, 2000))
+
+  async function startEmbedding(image: Uint8Array): Promise<void> {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.jpg', image))
+    await page.check('input[name="mode"][value="file"]')
+    await page.setInputFiles('#embed-files', [asUpload('a.txt', randomData(50)), asUpload('b.txt', randomData(60))])
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.click('#embed-submit')
+  }
+
+  it('処理中は、中止のほかに何も変更できない。終わると元に戻る', async () => {
+    await startEmbedding(await slow())
+    const enabled = () =>
+      page.$$eval('#panel-embed :is(button, input, select)', (all) => all.filter((e) => !(e as HTMLInputElement).disabled).map((e) => e.id))
+    expect(await enabled()).toEqual(['embed-cancel'])
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe('embed-cancel')
+    await page.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
+    expect((await enabled()).length).toBeGreaterThan(15)
+
+    // 設定を変えると、変更前の結果は保存できなくなる
+    await page.check('input[name="embed-lock"][value="passphrase"]')
+    expect(await page.isHidden('#embed-result')).toBe(true)
+    expect(await page.locator('#embed-result a').count()).toBe(0)
+  })
+
+  it('中止すると結果は出ず、そのままやり直せる', async () => {
+    await startEmbedding(await slow())
+    await page.click('#embed-cancel')
+    await page.waitForFunction(() => document.querySelector('#embed-message')!.textContent === '中止しました')
+    expect(await page.isHidden('#embed-result')).toBe(true)
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('使います'))
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])', { timeout: 60_000 })
+  })
+
+  it('片方のタブで成功しても、もう片方の保存リンクは使える', async () => {
+    await startEmbedding(new Uint8Array(await photo(400, 300)))
+    await page.waitForSelector('#embed-result:not([hidden])')
+    const output = await savedBy(() => page.click('#embed-result a'))
+    const restored = await extractInBrowser('a.jpg', output, null)
+    expect(restored.map((f) => f.name)).toEqual(['a.txt', 'b.txt'])
+    await page.click('#tab-embed')
+    expect(await savedBy(() => page.click('#embed-result a'))).toEqual(output)
+    await page.click('#tab-extract')
+    expect(await savedBy(() => page.locator('#extract-result .files a').first().click())).toEqual(restored[0].data)
+  })
+
+  it('別の写真を選んだ瞬間に、前の結果は保存できなくなる', async () => {
+    await startEmbedding(new Uint8Array(await photo(400, 300)))
+    await page.waitForSelector('#embed-result:not([hidden])')
+    await page.evaluate(() => (HTMLImageElement.prototype.decode = () => new Promise((done) => setTimeout(done, 1500))))
+    await page.setInputFiles('#embed-image', asUpload('b.jpg', new Uint8Array(await photo(420, 300))))
+    expect(await page.locator('#embed-result a').count()).toBe(0)
+
+    // 表示が遅れて終わっても、その間に出たエラーは消えない
+    await page.check('input[name="embed-lock"][value="passphrase"]')
+    await page.click('#embed-submit')
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('420×300'))
+    expect(await page.textContent('#embed-message')).toContain('パスフレーズを入力')
+  })
+
+  it('画像の種類を見分けて表示し、選び直せる', async () => {
+    await page.reload()
+    const drawing = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/><circle cx="450" cy="300" r="200" fill="none" stroke="#000" stroke-width="8"/></svg>')
+    const caption = (text: string) => page.waitForFunction((t) => document.querySelector('#embed-caption')!.textContent!.includes(t), text)
+    await page.setInputFiles('#embed-image', asUpload('drawing.png', await sharp(drawing).png().toBuffer()))
+    await page.check('input[name="mode"][value="sns"]')
+    await caption('白黒の線画や文字として処理します')
+    await page.setInputFiles('#embed-files', asUpload('a.txt', randomData(50)))
+    await page.check('input[name="embed-lock"][value="public"]')
+    await page.click('#embed-submit')
+    await page.waitForSelector('#embed-result:not([hidden])')
+    expect(await page.textContent('#embed-result')).toContain('コントラストをわずかに下げました')
+    expect(await page.textContent('#embed-result')).not.toContain('--')
+    await page.click('#embed-details summary')
+    await page.selectOption('#kind', 'photo')
+    await caption('写真として処理します')
+  })
+
+  it('SNS の設定が不正でも、ファイルモードには影響しない', async () => {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.check('input[name="mode"][value="sns"]')
+    await page.click('#embed-details summary')
+    await page.fill('#max-edge', '1')
+    await page.press('#max-edge', 'Tab')
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('512 から'))
+    await page.check('input[name="mode"][value="file"]')
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('まで入ります'))
+  })
+
+  it('計算用の Worker にも、通信の禁止が及ぶ', async () => {
+    await page.reload()
+    await page.setInputFiles('#embed-image', asUpload('a.png', samplePng(240, 160)))
+    await page.check('input[name="mode"][value="file"]')
+    await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('まで入ります'))
+    const target = server.resolvedUrls!.local[0]
+    const attempt = (url: string) => fetch(url).then(() => 'つながった', () => '拒否された')
+    const expected = problems.length
+    expect(await page.evaluate(attempt, target)).toBe('拒否された')
+    expect(page.workers()).toHaveLength(1)
+    expect(await page.workers()[0].evaluate(attempt, target)).toBe('拒否された')
+    // わざと起こした CSP 違反の記録は除く
+    problems.splice(expected)
+  })
+
+  it('ブラウザで扱えない大きさの写真は、復号せずに、または空の画像と気づいて止める', async () => {
+    const wide = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 3, background: '#57a' }, limitInputPixels: false }).png().toBuffer()
+    for (const [width, height, reason] of [[65_536, 2, /大きさを超えて|小さすぎるか細長すぎ/], [12_000, 9_000, /大きすぎます/]] as const) {
+      await page.reload()
+      await page.setInputFiles('#embed-image', asUpload('wide.png', await wide(width, height)))
+      await page.check('input[name="mode"][value="sns"]')
+      await page.waitForFunction(() => document.querySelector('#embed-caption')!.classList.contains('over'), undefined, { timeout: 60_000 })
+      expect(await page.textContent('#embed-caption')).toMatch(reason)
+      expect(await page.isHidden('#embed-preview')).toBe(width * height > 100_000_000)
+    }
+  })
+
+  it('狭い画面で長いファイル名でも横にはみ出さず、写真を選んだ後も欄の名前が残る', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    try {
+      const name = `${'long-name'.repeat(18)}.png`
+      await embedInBrowser(name, samplePng(240, 160), 'file')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+      expect(await page.getByLabel('写真を選ぶ', { exact: true }).count()).toBe(1)
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+    }
+  })
+
+  it('想定外の通信、スクリプトのエラー、CSP 違反がない', () => {
+    expect(problems).toEqual([])
+  })
+
+  // 見た目の確認用: STEGO_SHOTS にフォルダーを指定したときだけ、画面を保存する
+  it.runIf(process.env.STEGO_SHOTS)('画面を保存する', async () => {
+    const shots = process.env.STEGO_SHOTS!
+    const image = readFileSync(process.env.STEGO_PHOTO!)
+    const shot = async (name: string) => writeFileSync(path.join(shots, `${name}.png`), await page.screenshot({ fullPage: true }))
+    for (const [label, width, scheme] of [['wide', 1280, 'light'], ['narrow', 390, 'light'], ['dark', 1280, 'dark']] as const) {
+      await page.setViewportSize({ width, height: 860 })
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.reload()
+      await shot(`${label}-empty`)
+      await page.setInputFiles('#embed-image', asUpload('photo.jpg', image))
+      await page.check('input[name="mode"][value="file"]')
+      await page.setInputFiles('#embed-files', asUpload('設計メモ.pdf', randomData(26_000)))
+      await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('使います'))
+      await shot(`${label}-filled`)
+      await page.check('input[name="mode"][value="sns"]')
+      await page.waitForFunction(() => document.querySelector('#embed-caption')!.textContent!.includes('入りきりません'))
+      await page.click('.files button')
+      await page.setInputFiles('#embed-files', asUpload('url.txt', randomData(200)))
+      await page.fill('#embed-passphrase', 'x')
+      await page.fill('#embed-confirm', 'x')
+      await page.click('#embed-submit')
+      await page.waitForSelector('#embed-result:not([hidden])')
+      await shot(`${label}-result`)
+    }
+  })
+})

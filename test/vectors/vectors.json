@@ -1,0 +1,184 @@
+{
+  "file": [
+    {
+      "image": "file-rgb.png",
+      "passphrase": "correct horse がぎぐ",
+      "format": 1,
+      "width": 96,
+      "height": 64,
+      "n": 18432,
+      "salt": "cf3813724d09ad20f30b512203b70ddc",
+      "saltPositions": "267300d096d8a1fa7df86d5a4765d7a7030b1c0ad21b4965c2679b42f7178442",
+      "keys": {
+        "headerKey": "353a8f8253980f1e75b44cb00b62126a31653d58973b1caf7401bfc8735edd96",
+        "headerNonce": "98bf44e551131b0bf12e65741f9c1cbd0864c799036ca0db",
+        "bodyKey": "b95c8d647297c546cb656d6157446e843accf2b44baab4ff44868c5164fe4019",
+        "bodyNonce": "25679a0d7603b325505b7e027b9713d0d9dd23b2585949a4",
+        "permutationKey": "3aa5245f249248ba9056cdb930738797fae125d236ed69ca1954a6f5bcfe9b17"
+      },
+      "permutation": "a6083547bf14044eb0e49c8b1de821425c0851a592f6754567aa7e324bc97c24",
+      "sealedHeader": "67df2feac80151d19344c4b2abc2dc1364497ce6f929bc583ced10f5167eae90",
+      "header": "010101005a0000007d02000000000000",
+      "sealedBody": "84f83e9e463358b4bb520c9eedc79a7d6d8414c67f92694766a7b4258cb89c29",
+      "segments": [
+        "1e65268f438622d22a83f5c37ceaf31640432bb205895c4a8993537658ebcbc1"
+      ],
+      "files": [
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        },
+        {
+          "name": "empty",
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "image": "file-rgba.png",
+      "passphrase": null,
+      "format": 1,
+      "width": 120,
+      "height": 80,
+      "n": 24684,
+      "salt": "b67beccc7c33b4ef471b7bdcad9e4bb5",
+      "saltPositions": "23d078cbea24117d5efeeb7ddd217a6d541cced39a3f4e56d227625f47fa846a",
+      "keys": {
+        "headerKey": "b7ed67b9c0dc06c3b6e59efde3e5b778e3e3f851f8934f9bb83a3482af84732b",
+        "headerNonce": "22ef65bf51decb51050be18dac4a551c5419b873d5a9d810",
+        "bodyKey": "1755f19bc37d6d16a843b7e0e89a63ce9c257705728f1c9e1eb70fb53421d414",
+        "bodyNonce": "b7471501aac7f1c6606d20dba28f686992361108147aba68",
+        "permutationKey": "558fd54e2a20ea69cf000706c9ff49952c72281d67675fe0ba83e10e890f7e86"
+      },
+      "permutation": "74e81136edb87eea804fa1bf8a48e8ffb47bb318b3077b6982b04fbde617e326",
+      "sealedHeader": "f6de27300fe4421dc62b81ba50f6c5a6a4f83acf4ddf3aa69005085f0a632899",
+      "header": "01000100de020000ce02000000000000",
+      "sealedBody": "57070ed21b9933a2f9f304fe79fbcbd51fa45c5eea788edead92c2a74c5566b8",
+      "segments": [
+        "7b5d9984fbf7c6ed85374eaa6e08883aa6ae0fbac9130f413be87ac084db6855"
+      ],
+      "files": [
+        {
+          "name": "random.bin",
+          "size": 700,
+          "sha256": "9554dc579ad709ae400ca74e38caca4933b9000513b0e1e8ff8ac56b8b4632ee"
+        }
+      ]
+    },
+    {
+      "image": "file-segments.png",
+      "passphrase": "区切り",
+      "format": 1,
+      "width": 700,
+      "height": 500,
+      "n": 1050000,
+      "salt": "d0009956fa678f84cebae9e38f33695e",
+      "saltPositions": "a4d00b726148006d54525f998fd75d1b1f7e368796622bb6548e27327f2bd2f5",
+      "keys": {
+        "headerKey": "ffcf3076c883d4de4b9a44ed319965b39f1b1d1b79469a45d73fafc32e0facf1",
+        "headerNonce": "5c37e0d610f2450da040063a740dd5ccee93f17810be359d",
+        "bodyKey": "0b9cbd3e466bcc7b956dd98c563a1fbfc6514c2b7f1e1f51fd84003100ff7fcd",
+        "bodyNonce": "175b8a37241cb3300d898a2da800c1e613d92aabf3ee6bad",
+        "permutationKey": "21f106a9e3b54158235e72d4f68251b6ad0c4cd44fb98af6e6e08cbf8effcb08"
+      },
+      "permutation": "c052ee002475b1f726645ad4b33fd7dcb50b8f66c5ff26c20c43a7b265a3338f",
+      "sealedHeader": "8345d0daff1eedf237fd399e97ab4dbaf3eac8295b36f920e9779bc3541a3eb0",
+      "header": "01010100440300003e05000000000000",
+      "sealedBody": "f5af1610e0a4c1ef8157fa19ee15e3339f19330e714df4eeea5e34820b5abf46",
+      "segments": [
+        "881d87d7cf166ea1097690ef8705f348ed1c87aee5efd9abffd4a6d0d3db0f7c",
+        "aadadc1f352cae7fb63d3c5d79c5a29309a4b81162b47aaa38c239001210bf4f"
+      ],
+      "files": [
+        {
+          "name": "random.bin",
+          "size": 700,
+          "sha256": "9554dc579ad709ae400ca74e38caca4933b9000513b0e1e8ff8ac56b8b4632ee"
+        },
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    },
+    {
+      "image": "file-420.jpg",
+      "passphrase": "パスフレーズ",
+      "format": 2,
+      "width": 240,
+      "height": 160,
+      "n": 55188,
+      "salt": "24fbd94029ecbd16abad2875b500a848",
+      "saltPositions": "3d7d88d9561ced4666f835309e712c097cb5d2f1eed66a65a05ba9d3a0891276",
+      "keys": {
+        "headerKey": "bfa0663a2d161a2f9ca1a66defee406a5322a84a256ea87b2f2b9510e402a738",
+        "headerNonce": "10e238d91da4acae636e17db6f95abdf336297281952a830",
+        "bodyKey": "4b56f5cf591a668a7ceab9fa2eb96c5712ca2878b09ff863d9c40f2a45eea65d",
+        "bodyNonce": "f818beac9946517feb36af5fe8285d061f1d638f959a70d3",
+        "permutationKey": "5ad42d67b7327d18712491ec3ddc0e14bcf5373961ee2e647ed0520d637db3f6"
+      },
+      "permutation": "e8723b87b86f0314cd0a1ebeb87fe8989c9a93babaca881634abf1fc0844535d",
+      "sealedHeader": "6961213769d562a4b76118b07f6d715cf1a395b494660c249d5c39f455be7961",
+      "header": "01010100440300003e05000000000000",
+      "sealedBody": "266ff2b76930dd4302c2bc3e086011eec9d81ffe4bd8be5b56e773e5b44a6e65",
+      "segments": [
+        "ec5cdf5330273daed91298f1e185911f3a13a1a4b211d71bd70bce3086c8d0ab"
+      ],
+      "files": [
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        },
+        {
+          "name": "random.bin",
+          "size": 700,
+          "sha256": "9554dc579ad709ae400ca74e38caca4933b9000513b0e1e8ff8ac56b8b4632ee"
+        }
+      ]
+    }
+  ],
+  "sns": [
+    {
+      "image": "sns-1.jpg",
+      "passphrase": "SNS の鍵",
+      "profile": 1,
+      "columns": 96,
+      "rows": 64,
+      "dither": "449e993e8dfe1b1b4e8cd20a54b8349122d61dcb9d0a94c2f7f3d91374d081ef",
+      "order": "7b0918f39af5019a27c8e9761262a7ab40127b20ec107b66a2b853e42b216fbb",
+      "layoutKey": "5b01dbfb4ce630e19c1ec286338676e3d724231ff2b3dd615b0b705b361827c8",
+      "frame": "8c859c86806d30379056682b73fcbfa36d98d28c5290394bde261c1720774662f73d0af4d464ce6c9c129c8b7e5ebc57c3e7635439af86a436481b5ad2c05fc85a185e8985f3a96a929eba6871a9779fcb76a06c398a84c6c502d0cc12d9f92988a01c0d67e496cc1852d6aef08727ed5e5334ad4300e2cac02caff5b68703edfcaf59b73656b8160c88962fb2d0cec0f731dde795d8ba4f1c3461d9f95e80d5cc614a060dd79565036ee30f985d12a2a02ea5d3d2b0d6d0487e2f25ea8ab7ea2b1dafc076c2ed49e2b6c7a70e5431121a89aa803fe836435aabd5f857d1291ddaa4ae8af8eebc7a0bcaeb72babf6d772ba705bbda46ac20ee516b866e9aeb694428eaa4af5c92b8925c33dcacf53d525766d602340c3b5ac0a3a9754cf0b5d4cd6cdec58822fd91b18a680dd7f3332ab9e1f718a1a3d47c7033a515fa5eda35f7423f792f020aec1747d99213ff97d8a299f790cecd6c2e28b3929dcde9038de37cc95826f135567f979d2db7404cbf4e1d802c947581a914b558ef798253adce4296c9fb606c9f38a41c713003721f6f492310c84cbab281c2fda265275ff9ede32f013c34b01a64cf72667aa384ba01f4596a989e7c06a2d945ebe12b1258eac102222872d4f3957c6c95acc4d190b6e46ce2ffebd450c542000c0018333324bcf507c43081357a11a6e04e5774cc6a0078d243bd7e69c8e0835155ad43bfeb6f02098bb95aabb783c4445115667a18681f83445ad72f72606a20a38d72775b47cc19fb04968fea872343a4aa874852ac20109e3f0d4f668e0c90bb3159b478fbf04598ef4976fece91c8e095cf87b39357bd9da801f85d2107d0b1afc559f8b3000b909b94d441d4fcd8afe52a8b25a4692e4b5c9791ff974e26f99863388044111a52f12f58161cac2029b925e2d1a19d695906ee194d493d2b1404c693e15402c099c271294b8f0e36e7a357f28bbf44c0c5e36a383900f0927d436a62825db37c2b9dd862897d5c3aeb69665833cd82e0460e60f1b44830a5c0a63268b178d3ded3060c6ca289b442376deb164d7f055bc7db16734ba5736bbe0f6585c2fc174d4b0c0ddae3f3a5aa73591f508e2477d0785048e064933b0ee8ac9a31a2f6269f6a0b4b89ac4217dad9781586ad71791109621459361fd8f1697b5d9e6a4d4e96dbbdd1d6d469c36b2f3ca22bbd1cb60ee4158006f566e628e6b6c2601f79adc1efd06678e4d8cfff8e20db1cf313d3855fb4b1c2f3a50d48ce8adbd7ac2ef2b6774dd0318465e8e96f5cdfca15e2a083bebcc87ca15c1c6236a020b37b5a31cfed12a5c4f0fbedd3a837fd7bfa5426c617971c7bbae3bd7bcb85b565761cde6f4bcd55a123062662e61398fe1f3e6d8fe1c15df188249834f547a8a83fbdda0551bcca2a933817cc8f6c96e829042b374bb8eacc509ddc5d22bf2b94a9697bc1bec0d8e43b06cf06f61798671005b210a7fac79bd4a70d90c35407692b0db74f3cc8b557e2067e99466f60b4f758b065587d896e76c994cd2c1cb532777a8ec36e92c35073d7fb90d6ffd86140d96843bb0e6f713e1b833afa2067af21b9a12431ecb0186ca7a611fc8c5fac47699cc271970df4a0ad0559f20e6f",
+      "code": "ad73cff678397b3b29282a6ec1233bc3d7a9cfa6022b041018e3ff7488f4b448",
+      "files": [
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    },
+    {
+      "image": "sns-2.jpg",
+      "passphrase": null,
+      "profile": 2,
+      "columns": 64,
+      "rows": 43,
+      "dither": "f1ba67c93a0bceff744cb7014fb893d676ade9997297ff4ef79aa3218ff0ad9c",
+      "order": "64290f7a5caad75f1de9662ec151399f3688e11d61de6a5201a90b40fb3cc50e",
+      "layoutKey": "fdbec6e69d988ede8e21b61876e8da8dad95d7ec119f9b24178c6c6bd7bfc0c7",
+      "frame": "ce2e1bd6ce6b71d8957251a3e2e44093f16744aaf73424f2a7628c8d466b90da4522be9e34d1f8880cbd3ffe2aca47240547cdead86cc3d4d1e1fa5788d38becf1e99586b9de28ef8dcb9ae018b870db46b349bf09222cae8e19d992961b7074a823fe2ade593f308d14b6e73c882aebf6542e1a839f1cca1797d41c57669882988699e63b04ff7f0d0356630d58cf25a992f85a4e012063c3c04d6bbd7a5d3f046f420b10851b758f51c4f48f14a438e407573e94f3068f5f5e02497986ed1aeb948bea3597d601549b4f5e6b7f36e8a5c6349e4090efd5e83c500ef07fd2ab7bbd4940a1c144a95a46c97cb28179f9c21bc8c7efa2748e03bcdbe405788e99c54129f2fc4a149252d02e7e81ce29bc8c87536a063ff16724fdb10936b101ac7e4faebfb223c3fb8053260386772df7ee0bd6dff0df792dd9e43e01707e30b7938b1b6a5a3c428b87bc44c2b0d28c91fa5073f2d2cf7925047272270ac72d3eb89bf1fe60200efe9d7aaf4bb229eb2c7be2923821e820f6bc520782941ac8642a8c063ba3e170281bb1178453d15b89aa77e46ce9e188b17c9959d1c8154e52061b3e3247534c0a0df03c104b79fd715babe4d114fe9b4001be6a2f61717d8f8792401239abde5a0623605d7855072b7d15bd7a39c20eef39f3ef32bc75e50dcaf8a52c31ed61af0d9dca54f9c7e98743c26ef7f0bd7c699c21590691f0321d51650d80e67206f9405aeae6d87e49bdc6cbd04416d558e1639dd95c1d6ab91314232c1e93a2c6809fc502bbb6c7b75a4886bf182e50d780117b48ac56138e972187f31552a9a587b8c2e8dd3ed0b60bf067d114f4868ef7003f56b17bf7c76f260da51d3a462064ff547e3197dc979425f357034001bcfec09b51c6513d2671d31e0522d0d49c8b60417879276f9ee10ce5608183b80ac08598b5ce4b431402a5cb6b71e42095332f0ca488c8a2e541971b3ea144d8dc405e445207675d9cbe4b8b746b26d222cf859e8168e6832c9d024eb7345c1c9252622e4044ddf3fee114f6892f5e4ce173a94afc58cee2f230e28c8af656a259fcc294ff5dbede7e571d425a6c8d",
+      "code": "c2e67937347c8be9563ec4cfde382b649c48faa37c69f24f0c83b0ad5dc7aa2f",
+      "files": [
+        {
+          "name": "日本語 📷.txt",
+          "size": 600,
+          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "photo-steganography",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "JPEG / PNG の画像データそのものにファイルを埋め込むツール",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "stego": "src/cli/main.ts"
+  },
+  "scripts": {
+    "stego": "node src/cli/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "web:dev": "vite",
+    "web:build": "vite build",
+    "web": "vite build && vite preview"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
+    "fflate": "^0.8.4",
+    "hash-wasm": "^4.13.0",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "fast-check": "^5.0.1",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

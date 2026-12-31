@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>PhotoSteganography</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <p class="name">PhotoSteganography</p>
+      <div class="tabs" role="tablist" aria-label="操作">
+        <button type="button" role="tab" id="tab-embed" aria-controls="panel-embed" aria-selected="true">埋め込む</button>
+        <button type="button" role="tab" id="tab-extract" aria-controls="panel-extract" aria-selected="false" tabindex="-1">取り出す</button>
+      </div>
+      <p class="offline">画像もパスフレーズも、この端末の外に送りません</p>
+    </header>
+
+    <main>
+      <form class="print" id="panel-embed" role="tabpanel" aria-labelledby="tab-embed" novalidate>
+        <section class="front" aria-label="元の画像">
+          <label class="photo" data-drop="image">
+            <input type="file" id="embed-image" accept="image/png,image/jpeg" aria-label="写真を選ぶ" aria-describedby="embed-caption" />
+            <span class="empty"><strong>写真を選ぶ</strong><span>PNG か JPEG。ここに置いても選べます</span></span>
+            <img id="embed-preview" alt="" hidden />
+            <canvas id="embed-grain" aria-hidden="true" hidden></canvas>
+          </label>
+          <p class="caption" id="embed-caption" aria-live="polite"></p>
+        </section>
+
+        <div class="back">
+          <fieldset class="field">
+            <legend>渡し方</legend>
+            <label class="choice">
+              <input type="radio" name="mode" value="file" />
+              <span><strong>ファイルのまま送る</strong><span>大きなファイルも入り、見た目はほぼ変わりません。再圧縮や縮小で失われます</span></span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="mode" value="sns" />
+              <span><strong>SNS に投稿する</strong><span>縮小や再圧縮に耐えますが、入るのは 1 KB 前後です。出力は JPEG になります</span></span>
+            </label>
+          </fieldset>
+
+          <div class="field">
+            <h2 id="files-label">入れるファイル</h2>
+            <label class="attach" data-drop="files">
+              <input type="file" id="embed-files" multiple aria-labelledby="files-label" />
+              <span>ファイルを追加</span>
+            </label>
+            <ul class="files" id="embed-list"></ul>
+          </div>
+
+          <fieldset class="field">
+            <legend>鍵</legend>
+            <label class="choice">
+              <input type="radio" name="embed-lock" value="passphrase" checked />
+              <span><strong>パスフレーズで守る</strong></span>
+            </label>
+            <div class="secret" id="embed-secret">
+              <label>パスフレーズ<input type="password" id="embed-passphrase" autocomplete="new-password" /></label>
+              <label>もう一度<input type="password" id="embed-confirm" autocomplete="new-password" /></label>
+              <label class="check"><input type="checkbox" id="embed-show" />入力を表示する</label>
+            </div>
+            <label class="choice">
+              <input type="radio" name="embed-lock" value="public" />
+              <span><strong>パスフレーズなし</strong><span>このツールを使えば、誰でも取り出せます</span></span>
+            </label>
+          </fieldset>
+
+          <details class="field" id="embed-details">
+            <summary>詳細設定</summary>
+            <div data-for="any">
+              <label>画像の種類
+                <select id="kind">
+                  <option value="">自動で見分ける</option>
+                  <option value="photo">写真、濃淡の細かい絵</option>
+                  <option value="illustration">べた塗りの多いイラスト</option>
+                  <option value="line-art">白黒の線画や文字</option>
+                </select>
+              </label>
+            </div>
+            <div data-for="file">
+              <label class="check"><input type="checkbox" id="strip-extras" />主画像以外(副画像、動画、HDR 情報)を捨てる</label>
+              <label class="check"><input type="checkbox" id="strip-metadata" />位置情報などのメタデータを除く</label>
+              <label class="check"><input type="checkbox" id="discard-provenance" />C2PA の来歴情報を捨てる</label>
+            </div>
+            <div data-for="sns" hidden>
+              <label>耐性と容量
+                <select id="profile">
+                  <option value="">自動(入るなら耐性を優先)</option>
+                  <option value="low-resolution">耐性を優先</option>
+                  <option value="standard">容量を優先</option>
+                </select>
+              </label>
+              <label>長辺を縮小する(px)<input type="number" id="max-edge" min="512" max="20000" step="1" inputmode="numeric" placeholder="縮小しない" /></label>
+              <label>コントラスト
+                <select id="headroom">
+                  <option value="">自動(白や黒の多い画像だけ、わずかに下げる)</option>
+                  <option value="keep">変えない</option>
+                  <option value="lower">はっきり下げて、復元しやすくする</option>
+                </select>
+              </label>
+              <label class="check"><input type="checkbox" id="use-background" />透過部分をこの色で塗る<input type="color" id="background" value="#ffffff" aria-label="背景色" /></label>
+            </div>
+          </details>
+
+          <div class="submit">
+            <button type="submit" class="primary" id="embed-submit">写真に埋め込む</button>
+            <button type="button" class="plain" id="embed-cancel" hidden>中止する</button>
+          </div>
+          <div class="message" id="embed-message" role="status"></div>
+          <section class="result" id="embed-result" tabindex="-1" aria-label="結果" hidden></section>
+        </div>
+      </form>
+
+      <form class="print" id="panel-extract" role="tabpanel" aria-labelledby="tab-extract" novalidate hidden>
+        <section class="front" aria-label="取り出す画像">
+          <label class="photo" data-drop="image">
+            <input type="file" id="extract-image" accept="image/png,image/jpeg,image/webp,image/avif" aria-label="受け取った写真を選ぶ" aria-describedby="extract-caption" />
+            <span class="empty"><strong>受け取った写真を選ぶ</strong><span>原寸に近い画像を選んでください。ここに置いても選べます</span></span>
+            <img id="extract-preview" alt="" hidden />
+          </label>
+          <p class="caption" id="extract-caption"></p>
+        </section>
+
+        <div class="back">
+          <fieldset class="field">
+            <legend>鍵</legend>
+            <label class="choice">
+              <input type="radio" name="extract-lock" value="passphrase" checked />
+              <span><strong>パスフレーズを使う</strong></span>
+            </label>
+            <div class="secret" id="extract-secret">
+              <label>パスフレーズ<input type="password" id="extract-passphrase" autocomplete="off" /></label>
+              <label class="check"><input type="checkbox" id="extract-show" />入力を表示する</label>
+            </div>
+            <label class="choice">
+              <input type="radio" name="extract-lock" value="public" />
+              <span><strong>パスフレーズなし</strong></span>
+            </label>
+          </fieldset>
+          <div class="submit">
+            <button type="submit" class="primary" id="extract-submit">写真から取り出す</button>
+            <button type="button" class="plain" id="extract-cancel" hidden>中止する</button>
+          </div>
+          <div class="message" id="extract-message" role="status"></div>
+          <section class="result" id="extract-result" tabindex="-1" aria-label="結果" hidden></section>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
