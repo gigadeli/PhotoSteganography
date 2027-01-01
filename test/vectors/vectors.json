@@ -229,6 +229,25 @@
           "sha256": "027ff961f3e7b8fc2e29efea420f44fa13f1e7fb43e9c436fffcffd97cd32e1c"
         }
       ]
+    },
+    {
+      "image": "sns-model.jpg",
+      "passphrase": null,
+      "columns": 28,
+      "rows": 19,
+      "coefficients": 5,
+      "dither": "d4348932952e482b86788fad877e8d7a9d815affdbb8b8dc029f6af045d7b5a8",
+      "order": "e7b30f3e16df037f308774c38476bf9c34f69b6cf322b2011ae97bb70045499c",
+      "layoutKey": "4729c2b9aa7213b00fbbdf3151cf922081878a7b06052359821787fa68c11427",
+      "frame": "e871bddff2c10332307fb4c41b886b04bca493a39c37d87e26b0570a72c46c981449b3df4b4e17886615ce9206d7c21048df85000497d133af03ae9ce793a3b603abdb75afe1153d531c0c5d819c259aec0f2f4b86bdba419bb05c24a7df5538",
+      "code": "74bb9f5e6185e625c7def7d2e8bbb678988ba70936aedc712c63ec245b69840b",
+      "files": [
+        {
+          "name": "",
+          "size": 93,
+          "sha256": "c0935be979106e4df13135f1289770d66489c5a4f5eb804f16487837f827d69a"
+        }
+      ]
     }
   ],
   "override": [
@@ -279,18 +298,24 @@
       ]
     },
     {
+      "image": "override-model.png",
+      "passphrase": "上書き",
+      "files": [
+        {
+          "name": "",
+          "size": 93,
+          "sha256": "c0935be979106e4df13135f1289770d66489c5a4f5eb804f16487837f827d69a"
+        }
+      ]
+    },
+    {
       "image": "override-sns.jpg",
       "passphrase": "上書き",
       "files": [
         {
-          "name": "日本語 📷.txt",
-          "size": 600,
-          "sha256": "9607499a98325d50a07aa712b2c924e07ffa30eebcadb5f7a9ea0ca0d432b1e2"
-        },
-        {
-          "name": "b",
-          "size": 500,
-          "sha256": "462eb74c7d15d541f2f5ecb2e94b7dabe61303daa5a09f23b60f0a50abb63cb2"
+          "name": "random.bin",
+          "size": 1500,
+          "sha256": "c873ed1588bd65c7d7d57acd30756a70b02365ca0343f969c411e9b809bbadad"
         }
       ]
     }

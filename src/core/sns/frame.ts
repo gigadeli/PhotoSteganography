@@ -1,13 +1,12 @@
 import { ascii, concat, equal, u16le, u32le, view } from '../bytes.ts'
-import { DEFAULT_MAX_UNPACKED, unpackContainer, type Content, type PackedContainer } from '../container.ts'
+import { DEFAULT_MAX_UNPACKED, isMethod, METHOD, unpackContainer, type Content, type PackedContainer } from '../container.ts'
 import { derive, masterKey, open, PROTOCOL, SALT_BYTES, seal, TAG_BYTES, type Passphrase } from '../crypto.ts'
 import { StegoError } from '../errors.ts'
 import { codedLength } from './conv.ts'
 import type { Grid } from './grid.ts'
 import { maxCodeLength } from './projection.ts'
 
-const FLAG_COMPRESSED = 1
-/** flags、storedLength、unpackedLength */
+/** 圧縮の方法、storedLength、unpackedLength */
 const INNER_HEADER = 7
 const CHECKSUM_BYTES = 2
 export const FRAME_OVERHEAD = SALT_BYTES + INNER_HEADER + TAG_BYTES + CHECKSUM_BYTES
@@ -64,7 +63,7 @@ export async function buildFrame(
   salt: Uint8Array,
 ): Promise<Uint8Array> {
   const plain = new Uint8Array(size - FRAME_OVERHEAD + INNER_HEADER)
-  plain[0] = packed.compressed ? FLAG_COMPRESSED : 0
+  plain[0] = packed.method
   plain.set(u16le(packed.stored.length), 1)
   plain.set(u32le(packed.unpackedLength), 3)
   plain.set(packed.stored, INNER_HEADER)
@@ -86,18 +85,16 @@ export async function openFrame(
   if (plain === null) return null
 
   const fields = view(plain)
-  const flags = plain[0]
+  const method = plain[0]
   const storedLength = fields.getUint16(1, true)
   const unpackedLength = fields.getUint32(3, true)
   const stored = plain.subarray(INNER_HEADER, INNER_HEADER + storedLength)
-  const compressed = (flags & FLAG_COMPRESSED) !== 0
   const padding = plain.subarray(INNER_HEADER + storedLength)
   const valid =
-    (flags & ~FLAG_COMPRESSED) === 0 &&
     stored.length === storedLength &&
-    (compressed || storedLength === unpackedLength) &&
+    (method !== METHOD.none || storedLength === unpackedLength) &&
     padding.every((byte) => byte === 0)
-  if (!valid) return null
+  if (!valid || !isMethod(method)) return null
   if (unpackedLength > maxUnpacked) throw new StegoError('limit', '展開後のサイズが上限を超えています')
-  return unpackContainer(stored, compressed, unpackedLength)
+  return unpackContainer(stored, method, unpackedLength)
 }

@@ -35,12 +35,15 @@ export interface EmbedReport {
 }
 
 export interface Requests {
+  /** 文章を圧縮した後のサイズ */
+  measure: { text: string }
   capacity: { image: File; files: File[]; mode: Mode; settings: ImageSettings }
   embed: { image: File; content: string | File[]; mode: Mode; settings: ImageSettings; passphrase: string | null }
   extract: { image: File; passphrase: string | null }
 }
 
 export interface Responses {
+  measure: number
   capacity: CapacityReport
   embed: EmbedReport
   extract: Content

@@ -174,10 +174,10 @@ describe('ファイルモードのオーバーライド', () => {
 })
 
 describe('SNS モードのオーバーライド', () => {
-  it('通常の 20 倍以上入り、上限まで入れても 1080px 以上の変換から復元できる', async () => {
+  it('通常の 80 倍以上入り、上限まで入れても 1080px 以上の変換から復元できる', async () => {
     const image = await photo(1600, 1000)
     const [normal, { capacity: limit }] = [await capacitySns(image, { codec }), await capacitySns(image, { codec, override: true })]
-    expect(limit).toBeGreaterThan(normal.capacity * 20)
+    expect(limit).toBeGreaterThan(normal.capacity * 80)
     const { image: output, simulation } = await embedSns(image, exact(limit), { passphrase, codec, override: true })
     for (const [i, { transform }] of TRANSFORMS.entries()) {
       if ((transform.maxEdge ?? Infinity) < 1080) continue
@@ -209,7 +209,7 @@ describe('SNS モードのオーバーライド', () => {
     expect(await extract(heavy, { passphrase, codec })).toEqual(exact(robust + 5000))
     const { image: output } = await embedSns(image, exact(2000), { passphrase, codec, override: true })
     expect(await extract(await codec.transform(output, { maxEdge: 1080, format: 'webp', quality: 75 }), { passphrase, codec })).toEqual(exact(2000))
-  }, 120_000)
+  }, 240_000)
 
   it('オーバーライドでない画像には、同期列を見つけない', async () => {
     const image = await photo(1200, 800)
@@ -222,7 +222,7 @@ describe('SNS モードのオーバーライド', () => {
 
   it('小さな画像では粗い格子に切り替え、小さすぎる画像は拒否する', async () => {
     expect(overrideGrid({ width: 1023, height: 700 }, FINE)).toBeNull()
-    expect(overrideSizes(overrideGrid({ width: 1023, height: 700 }, COARSE)!).length).toBeGreaterThan(5)
+    expect(overrideSizes(overrideGrid({ width: 1023, height: 700 }, COARSE)!, COARSE).length).toBeGreaterThan(5)
     expect(overrideGrid({ width: 1600, height: 300 }, COARSE)).toBeNull()
     // 細長い画像ではオーバーライドの格子を使えないので、通常の方法で埋め込む
     const banner = await photo(1600, 300)

@@ -57,6 +57,7 @@ async function embedFiles(request: Requests['embed']): Promise<EmbedReport> {
 }
 
 const handlers: { [M in Method]: (request: Requests[M]) => Promise<Responses[M]> } = {
+  measure: async ({ text }) => storedSize(text),
   capacity: measureCapacity,
   embed: embedFiles,
   extract: async ({ image, passphrase }) => extract(await readImage(image), { passphrase, codec: browserCodec }),

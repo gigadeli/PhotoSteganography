@@ -103,7 +103,7 @@ const KIND_NAMES: Record<ImageKind, string> = {
 }
 
 /** 強さの段階の呼び名 */
-const strengthName = (strength: number) => ['弱い', '中くらい', '強い', '最も強い'][strength - 1]
+const strengthName = (strength: number, levels = 3) => (levels === 3 ? ['弱い', '中くらい', '強い'][strength - 1] : `${levels} 段階の ${strength}`)
 
 function print(line: string): void {
   process.stdout.write(`${line}\n`)
@@ -197,7 +197,7 @@ async function runEmbed(args: EmbedArgs): Promise<number> {
   await writeOutputFile(args.output, result.image)
   print(`出力: ${args.output}(${count(result.image.length)} バイト)`)
   print(`埋め込み量: ${count(result.stored)} / ${count(result.capacity)} バイト`)
-  print(`変更の強さ: ${strengthName(result.strength)}`)
+  print(`変更の強さ: ${strengthName(result.strength, result.levels)}`)
   printSimulation(result.simulation)
   for (const line of [...result.notices, ...SNS_MODE_NOTES]) note(`注意: ${line}`)
   return 0
@@ -264,7 +264,7 @@ async function runProbeMake(args: ProbeMakeArgs): Promise<number> {
   const result = await makeProbe(await readImageFile(args.image), snsOptions(args))
   await writeOutputFile(args.output, result.image)
   print(`試験画像: ${args.output}`)
-  print(`変更の強さ: ${strengthName(result.strength)}`)
+  print(`変更の強さ: ${strengthName(result.strength, result.levels)}`)
   printSimulation(result.simulation)
   for (const line of result.notices) note(`注意: ${line}`)
   note('この画像を投稿し、サイトから取得し直した画像を stego probe read で調べてください')

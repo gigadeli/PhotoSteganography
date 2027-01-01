@@ -82,13 +82,14 @@ export function describeText(length: number, stored: number | null, { capacity, 
   /** 目安なので、大きな数は 2 桁に丸める */
   const about = (value: number) => `約 ${Number(value < 100 ? value : value.toPrecision(2)).toLocaleString('ja-JP')} 文字`
   if (stored === null) {
-    // 日本語は 1 文字 2 バイト。先頭の 2 バイトは、文章であることを示すために使う
-    const fits = (limit: number) => about(Math.max(0, Math.floor((limit - 2) / 2)))
+    // 日本語は、圧縮すると 1 文字およそ 1 バイトになる
+    const fits = (limit: number) => about(limit)
     const lines = [`日本語で${fits(capacity)}まで入ります`]
     if (recommended < capacity) lines.push(`きれいに仕上げるなら${fits(recommended)}まで`)
     return { lines, tooMuch: false }
   }
-  const perCharacter = Math.max(1, (stored - 2) / length)
+  // 短い文章ほどよく縮むので、そのままの割合では先の見込みが多すぎる。1 文字 1 バイトの文章が続くとみなして、ならす
+  const perCharacter = (stored + 100) / (length + 100)
   if (stored > capacity) return { lines: [`${about(Math.ceil((stored - capacity) / perCharacter))}多すぎます`], tooMuch: true }
   const lines = [`あと${about(Math.floor((capacity - stored) / perCharacter))}`]
   if (stored > recommended) lines.push(HEAVY_NOTE)

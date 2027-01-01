@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EmbedResult } from '@/components/embed-result'
 import { FileDrop } from '@/components/file-drop'
 import { Check, Choices, Hint, MessageLine, PhotoCaption, readSecret, Row, SecretRow, Slip, SubmitButtons, Workspace, type Secret } from '@/components/form-parts'
@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { usePreview } from '@/hooks/use-preview'
 import { useTask } from '@/hooks/use-task'
 import { bytes, describeFiles, describeText, errorText, KIND_NAMES } from '@/lib/messages'
-import { packContainer } from '../../core/container.ts'
 import type { ImageKind } from '../../core/stego.ts'
 import { CancelledError, Client, RequestError } from '../client.ts'
 import type { CapacityReport, EmbedReport, ImageSettings, Mode, Requests } from '../protocol.ts'
@@ -53,6 +52,37 @@ function readSettings(mode: Mode, options: Options): ImageSettings {
   }
 }
 
+/** 文章の長さと、圧縮した後のサイズ。書くたびに変わるので、計算が終わるまでの変更は 1 回にまとめる */
+function useTextSize(text: string): { length: number; stored: number } | null {
+  const [client] = useState(() => new Client())
+  const [size, setSize] = useState<{ length: number; stored: number } | null>(null)
+  const latest = useRef(text)
+  const running = useRef(false)
+  useEffect(() => {
+    latest.current = text
+    if (running.current) return
+    running.current = true
+    const measure = async (target: string) => {
+      if (target === '') return null
+      try {
+        return { length: target.length, stored: await client.request('measure', { text: target.toWellFormed() }) }
+      } catch {
+        return null
+      }
+    }
+    const run = async () => {
+      let done: string | null = null
+      while (done !== latest.current) {
+        done = latest.current
+        setSize(await measure(done))
+      }
+      running.current = false
+    }
+    void run()
+  }, [client, text])
+  return text === '' ? null : size
+}
+
 export function EmbedPanel() {
   const [client] = useState(() => new Client())
   const task = useTask('埋め込んでいます。大きな写真では数十秒かかります')
@@ -83,7 +113,7 @@ export function EmbedPanel() {
     }
   const setOption = <K extends keyof Options>(key: K) => editing((value: Options[K]) => setOptions((all) => ({ ...all, [key]: value })))
 
-  // 写真、渡し方、ファイル、設定のどれかが変わるたびに、入る量を調べ直す。文章は下で数えるので含めない
+  // 写真、渡し方、ファイル、設定のどれかが変わるたびに、入る量を調べ直す。文章は別に数えるので含めない
   const measured = content === 'files' ? files : null
   useEffect(() => {
     setLimits(null)
@@ -110,10 +140,9 @@ export function EmbedPanel() {
     }
   }, [client, photo, mode, measured, options, attempt])
 
-  // 文章は書くたびに変わるので、Worker に頼まずにここで数える
-  const textSize = useMemo(() => (text === '' ? null : packContainer(text.toWellFormed()).stored.length), [text])
-  const stored = content === 'text' ? textSize : (limits?.stored ?? null)
-  const amount = limits === null ? null : content === 'text' ? describeText(text.length, stored, limits) : describeFiles(stored, limits)
+  const textSize = useTextSize(text)
+  const stored = content === 'text' ? (textSize?.stored ?? null) : (limits?.stored ?? null)
+  const amount = limits === null ? null : content === 'text' ? describeText(textSize?.length ?? 0, stored, limits) : describeFiles(stored, limits)
 
   function prepare(): Requests['embed'] {
     if (photo === null) throw new RequestError('input', '写真を選んでください')

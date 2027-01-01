@@ -3,7 +3,6 @@ import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { sharpCodec } from '../src/cli/sharp-codec.ts'
 import { ascii, concat, join } from '../src/core/bytes.ts'
-import { packContainer } from '../src/core/container.ts'
 import { checkBeforeDecoding } from '../src/core/image-info.ts'
 import { derive, masterKey, seal } from '../src/core/crypto.ts'
 import { codedLength, convEncode, viterbi } from '../src/core/sns/conv.ts'
@@ -235,13 +234,14 @@ describe('SNS モードの往復', () => {
     expect(await openFrame({ ...good.grid, rows: good.grid.rows + 1 }, good.frame, passphrase)).toBeNull()
   })
 
-  it('認証できても、未知のフラグ、矛盾する長さ、非ゼロの埋め草を拒否する', async () => {
+  it('認証できても、未知の圧縮方法、矛盾する長さ、非ゼロの埋め草を拒否する', async () => {
     const grid = { columns: 28, rows: 18 }
     const [salt, size] = [randomData(16), 96]
     const master = await masterKey(null, salt)
     const [key, nonce] = [derive(master, salt, 'sns-key', 32), derive(master, salt, 'sns-nonce', 24)]
     const aad = concat(ascii('PhotoSteganography/v1/sns'), Uint8Array.of(28, 0, 18, 0, size, 0), salt)
-    const { stored } = packContainer([{ name: 'a', data: Uint8Array.of(1, 2, 3) }])
+    // 名前が a、中身が 3 バイトのファイルを、圧縮せずに入れたもの
+    const stored = Uint8Array.of(1, 0, 1, 0, 97, 3, 0, 0, 0, 1, 2, 3)
     const open = (change: (plain: Uint8Array) => void) => {
       const plain = new Uint8Array(size - 34)
       plain.set([0, stored.length, 0, stored.length, 0, 0, 0, ...stored])
@@ -249,7 +249,7 @@ describe('SNS モードの往復', () => {
       return openFrame(grid, withChecksum(concat(salt, seal(key, nonce, aad, plain))), null)
     }
     expect(await open(() => {})).toHaveLength(1)
-    expect(await open((p) => (p[0] = 2))).toBeNull()
+    expect(await open((p) => (p[0] = 3))).toBeNull()
     expect(await open((p) => (p[3] += 1))).toBeNull()
     expect(await open((p) => p.fill(255, 1, 3))).toBeNull()
     expect(await open((p) => (p[p.length - 1] = 1))).toBeNull()

@@ -1,5 +1,5 @@
 import { concat, fromBits, toBits, u32le, view } from './bytes.ts'
-import { DEFAULT_MAX_UNPACKED, unpackContainer, type Content, type PackedContainer } from './container.ts'
+import { DEFAULT_MAX_UNPACKED, isMethod, METHOD, unpackContainer, type Content, type PackedContainer } from './container.ts'
 import type { Cover, Elements } from './cover.ts'
 import {
   associatedData,
@@ -25,7 +25,6 @@ const HEADER_BYTES = 16
 const SEALED_HEADER_BYTES = HEADER_BYTES + TAG_BYTES
 const VERSION = 1
 const BODY_PROFILE = 1
-const FLAG_COMPRESSED = 1
 /** salt と暗号化ヘッダのビット数 */
 const FIXED_BITS = (SALT_BYTES + SEALED_HEADER_BYTES) * 8
 
@@ -75,7 +74,7 @@ export async function embedElements(
   const keys = await fileKeys(passphrase, salt)
   const aad = associatedData(format, n, salt)
   const header = concat(
-    Uint8Array.of(VERSION, packed.compressed ? FLAG_COMPRESSED : 0, BODY_PROFILE, 0),
+    Uint8Array.of(VERSION, packed.method, BODY_PROFILE, 0),
     u32le(packed.stored.length + TAG_BYTES),
     u32le(packed.unpackedLength),
     u32le(0),
@@ -127,16 +126,15 @@ export async function extractElements(
   if (header === null) throw noData()
 
   const fields = view(header)
-  const [version, flags, profile, reserved] = header
+  const [version, method, profile, reserved] = header
   const sealedLength = fields.getUint32(4, true)
   const unpackedLength = fields.getUint32(8, true)
-  const compressed = (flags & FLAG_COMPRESSED) !== 0
-  if (version !== VERSION || (flags & ~FLAG_COMPRESSED) !== 0 || profile !== BODY_PROFILE) throw noData()
+  if (version !== VERSION || !isMethod(method) || profile !== BODY_PROFILE) throw noData()
   if (reserved !== 0 || fields.getUint32(12, true) !== 0) throw noData()
 
   const body = positions.subarray(HEADER_ELEMENTS)
   if (sealedLength < TAG_BYTES || sealedLength * 8 > maxBodyBits(body.length)) throw noData()
-  if (!compressed && sealedLength - TAG_BYTES !== unpackedLength) throw noData()
+  if (method === METHOD.none && sealedLength - TAG_BYTES !== unpackedLength) throw noData()
   if (unpackedLength > maxUnpacked) {
     throw new StegoError('limit', `展開後のサイズ(${unpackedLength.toLocaleString('en-US')} バイト)が上限を超えています`)
   }
@@ -148,5 +146,5 @@ export async function extractElements(
   }
   const stored = open(keys.bodyKey, keys.bodyNonce, concat(aad, sealedHeader), fromBits(bits))
   if (stored === null) throw noData()
-  return unpackContainer(stored, compressed, unpackedLength)
+  return unpackContainer(stored, method, unpackedLength)
 }

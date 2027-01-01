@@ -5,7 +5,7 @@
  * b は、元の画像に加わる誤差の幅が `limit` に収まる最大の数で、要素の刻み(量子化幅)から決まる。
  */
 import { ascii, concat, fromBits, toBits, u32le, view } from './bytes.ts'
-import { DEFAULT_MAX_UNPACKED, unpackContainer, type Content, type PackedContainer } from './container.ts'
+import { DEFAULT_MAX_UNPACKED, isMethod, METHOD, unpackContainer, type Content, type PackedContainer } from './container.ts'
 import { fileKeys, open, PROTOCOL, SALT_BYTES, seal, TAG_BYTES, type Passphrase } from './crypto.ts'
 import { noData, StegoError } from './errors.ts'
 import { MAX_ELEMENTS } from './layout.ts'
@@ -31,7 +31,6 @@ export interface RawElements extends RawValues {
 export const LIMITS = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]
 
 const VERSION = 1
-const FLAG_COMPRESSED = 1
 const HEADER_BYTES = 16
 const SEALED_HEADER_BYTES = HEADER_BYTES + TAG_BYTES
 /** salt と暗号化ヘッダ。`limit` がわかる前に読むので、1 要素に 1 ビットずつ置く */
@@ -124,7 +123,7 @@ export async function embedOverride(
   const keys = await fileKeys(passphrase, salt)
   const aad = associatedData(raw, salt)
   const header = concat(
-    Uint8Array.of(VERSION, packed.compressed ? FLAG_COMPRESSED : 0, limit, 0),
+    Uint8Array.of(VERSION, packed.method, limit, 0),
     u32le(sealedLength),
     u32le(packed.unpackedLength),
     u32le(0),
@@ -162,14 +161,13 @@ export async function extractOverride(raw: RawValues, passphrase: Passphrase, ma
   if (header === null) throw noData()
 
   const fields = view(header)
-  const [version, flags, limit, reserved] = header
+  const [version, method, limit, reserved] = header
   const sealedLength = fields.getUint32(4, true)
   const unpackedLength = fields.getUint32(8, true)
-  const compressed = (flags & FLAG_COMPRESSED) !== 0
-  if (version !== VERSION || (flags & ~FLAG_COMPRESSED) !== 0 || !LIMITS.includes(limit)) throw noData()
+  if (version !== VERSION || !isMethod(method) || !LIMITS.includes(limit)) throw noData()
   if (reserved !== 0 || fields.getUint32(12, true) !== 0) throw noData()
   if (sealedLength < TAG_BYTES || sealedLength > bodyBytes(raw, limit)) throw noData()
-  if (!compressed && sealedLength - TAG_BYTES !== unpackedLength) throw noData()
+  if (method === METHOD.none && sealedLength - TAG_BYTES !== unpackedLength) throw noData()
   if (unpackedLength > maxUnpacked) {
     throw new StegoError('limit', `展開後のサイズ(${unpackedLength.toLocaleString('en-US')} バイト)が上限を超えています`)
   }
@@ -188,5 +186,5 @@ export async function extractOverride(raw: RawValues, passphrase: Passphrase, ma
   if (at < total) throw noData()
   const stored = open(keys.bodyKey, keys.bodyNonce, concat(aad, sealedHeader), body)
   if (stored === null) throw noData()
-  return unpackContainer(stored, compressed, unpackedLength)
+  return unpackContainer(stored, method, unpackedLength)
 }

@@ -2,6 +2,7 @@ import { deflateSync } from 'fflate'
 import { concat, u16le, u32le } from './bytes.ts'
 import { noData, StegoError } from './errors.ts'
 import { inflateRaw } from './inflate.ts'
+import { MODEL_MAX_BYTES, modelCompress, modelDecompress } from './model.ts'
 
 export interface StegoFile {
   name: string
@@ -11,9 +12,15 @@ export interface StegoFile {
 /** 埋め込む内容。文字列は、名前を持たない文章として扱う */
 export type Content = string | StegoFile[]
 
+/** 圧縮の方法。暗号化したヘッダに書く値 */
+export const METHOD = { none: 0, deflate: 1, model: 2 } as const
+export type Method = (typeof METHOD)[keyof typeof METHOD]
+
+export const isMethod = (value: number): value is Method => value <= METHOD.model
+
 export interface PackedContainer {
   stored: Uint8Array
-  compressed: boolean
+  method: Method
   unpackedLength: number
 }
 
@@ -29,16 +36,17 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const utf16Decoder = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })
 
-/** 内容を §8.4 のコンテナにまとめ、短くなる場合だけ raw deflate で圧縮する */
+/** 内容を §8.4 のコンテナにまとめ、最も短くなる方法で圧縮する */
 export function packContainer(content: Content, maxUnpacked = DEFAULT_MAX_UNPACKED): PackedContainer {
   if (typeof content !== 'string') return compress(joinFiles(content, maxUnpacked))
   if (content === '') throw new StegoError('input', '文章が空です')
   if (!content.isWellFormed()) throw new StegoError('input', '文章に不正な文字が含まれています')
-  // 日本語は UTF-16 のほうが短いことが多い。圧縮した後の長さで選ぶ
-  const candidates = [concat(u16le(TEXT_UTF8), encoder.encode(content)), concat(u16le(TEXT_UTF16), encodeUtf16(content))]
-  if (candidates[0].length > maxUnpacked) throw new StegoError('limit', '展開後のサイズが上限を超えました')
-  const [utf8, utf16] = candidates.map(compress)
-  return utf16.stored.length < utf8.stored.length && utf16.unpackedLength <= maxUnpacked ? utf16 : utf8
+  const utf8 = concat(u16le(TEXT_UTF8), encoder.encode(content))
+  if (utf8.length > maxUnpacked) throw new StegoError('limit', '展開後のサイズが上限を超えました')
+  const packed = compress(utf8)
+  // 珍しい漢字だけの短い文章や、長い日本語を deflate で圧縮するときは、UTF-16 のほうが短いことがある
+  const utf16 = compress(concat(u16le(TEXT_UTF16), encodeUtf16(content)), false)
+  return utf16.stored.length < packed.stored.length && utf16.unpackedLength <= maxUnpacked ? utf16 : packed
 }
 
 function encodeUtf16(text: string): Uint8Array {
@@ -47,12 +55,20 @@ function encodeUtf16(text: string): Uint8Array {
   return out
 }
 
-function compress(packed: Uint8Array): PackedContainer {
-  const deflated = deflateSync(packed, { level: 9 })
-  if (deflated.length < packed.length) {
-    return { stored: deflated, compressed: true, unpackedLength: packed.length }
+/** deflate でこれより縮まない大きなデータは、すでに圧縮されているとみなす */
+const INCOMPRESSIBLE = 0.98
+const SMALL_BYTES = 16 * 1024
+
+function compress(packed: Uint8Array, usesModel = true): PackedContainer {
+  const unpackedLength = packed.length
+  let best: PackedContainer = { stored: packed, method: METHOD.none, unpackedLength }
+  const offer = (stored: Uint8Array, method: Method) => {
+    if (stored.length < best.stored.length) best = { stored, method, unpackedLength }
   }
-  return { stored: packed, compressed: false, unpackedLength: packed.length }
+  offer(deflateSync(packed, { level: 9 }), METHOD.deflate)
+  const isPromising = unpackedLength <= SMALL_BYTES || best.stored.length < unpackedLength * INCOMPRESSIBLE
+  if (usesModel && unpackedLength <= MODEL_MAX_BYTES && isPromising) offer(modelCompress(packed), METHOD.model)
+  return best
 }
 
 /** 名前は渡された文字列をそのまま格納する(正規化や無害化はしない) */
@@ -87,12 +103,15 @@ function joinFiles(files: StegoFile[], maxUnpacked: number): Uint8Array {
 /**
  * コンテナを展開して内容に戻す。不正は原因によらず no-data にする。
  */
-export function unpackContainer(stored: Uint8Array, compressed: boolean, unpackedLength: number): Content {
+export function unpackContainer(stored: Uint8Array, method: Method, unpackedLength: number): Content {
   try {
     if (!Number.isSafeInteger(unpackedLength) || unpackedLength < 0 || unpackedLength > 0xffffffff) throw noData()
 
     let raw: Uint8Array
-    if (compressed) {
+    if (method === METHOD.model) {
+      if (unpackedLength > MODEL_MAX_BYTES) throw noData()
+      raw = modelDecompress(stored, unpackedLength)
+    } else if (method === METHOD.deflate) {
       // DEFLATE の最大展開率は 1 マッチ 258 B / 2 bit = 1032 倍。それを超える長さは確保前に拒否する。
       if (unpackedLength > stored.length * 1032) throw noData()
       raw = inflateRaw(stored, unpackedLength)

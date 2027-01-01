@@ -14,7 +14,20 @@ import { openPngCover, readPngElements } from './png/cover.ts'
 import { buildFrame, FRAME_OVERHEAD, frameSizes } from './sns/frame.ts'
 import type { Grid } from './sns/grid.ts'
 import type { ImageCodec, RgbaImage, Transform } from './sns/image.ts'
-import { addHeadroom, COARSE, demodulateOverride, embedOverrideFrame, FINE, measureOverride, overrideGrid, overrideSizes, type Density } from './sns/override.ts'
+import {
+  addHeadroom,
+  COARSE,
+  demodulateOverride,
+  embedOverrideFrame,
+  expectedChange,
+  FINE,
+  measureOverride,
+  OVERRIDE_STEPS,
+  overrideGrid,
+  overrideSizes,
+  worthwhileSteps,
+  type Density,
+} from './sns/override.ts'
 import { measure, probeFrame, readProbe, simulate, TRANSFORMS, type Measurement, type SimulationRow } from './sns/simulate.ts'
 import {
   demodulate,
@@ -278,6 +291,8 @@ interface SnsOutput {
   notices: string[]
   /** 使った強さの段階。1 が最も弱く、画像の変化が小さい */
   strength: number
+  /** 強さの段階の数 */
+  levels: number
   /** 縮小と再圧縮を模した変換の後に、復元できたか */
   simulation: SimulationRow[]
 }
@@ -300,7 +315,7 @@ function naturalSpace(pixels: RgbaImage) {
 function overrideSpace(pixels: RgbaImage, robust = false) {
   for (const density of robust ? [COARSE] : [FINE, COARSE]) {
     const grid = overrideGrid(pixels, density)
-    const sizes = grid === null ? [] : overrideSizes(grid)
+    const sizes = grid === null ? [] : overrideSizes(grid, density)
     if (grid !== null && sizes.length > 0) return { density, grid, sizes, capacity: sizes.at(-1)! - FRAME_OVERHEAD }
   }
   return null
@@ -360,7 +375,7 @@ async function writeSns(
     if (image.length > POST_SIZE_NOTICE) {
       notices.push('2 MB を超えています。投稿できないときは --max-edge で小さくしてください')
     }
-    return { image, notices, strength: levels.indexOf(step) + 1, simulation }
+    return { image, notices, strength: levels.indexOf(step) + 1, levels: levels.length, simulation }
   }
   throw new StegoError('capacity', 'この写真には埋め込めません。中身を減らすか、別の写真を使ってください')
 }
@@ -401,14 +416,16 @@ export async function embedSns(image: Uint8Array, content: Content, options: Sns
 
 /** 白や黒の画素がこの割合を超えたら、明るさの両端を空ける。動かせない画素が多いと、読み違いが増えるため */
 const CLIPPED_LIMIT = 0.05
-const HEADROOM = 20
+/** 空ける幅。埋め込みで変わる明るさの標準偏差の何倍か */
+const HEADROOM = 2
 
 function overrideMethod(image: RgbaImage, density: Density, grid: Grid, frame: Uint8Array): Method {
-  const pixels = measureTraits(image).clipped >= CLIPPED_LIMIT ? addHeadroom(image, HEADROOM) : image
+  const isClipped = measureTraits(image).clipped >= CLIPPED_LIMIT
+  const room = (step: number) => Math.round(HEADROOM * expectedChange(grid, density, frame.length, step))
   return {
-    steps: density.steps,
-    levels: density.steps,
-    embed: (step) => embedOverrideFrame(pixels, { density, grid, step, frame }),
+    steps: worthwhileSteps(grid, density, frame.length),
+    levels: OVERRIDE_STEPS,
+    embed: (step) => embedOverrideFrame(isClipped ? addHeadroom(image, room(step)) : image, { density, grid, step, frame }),
     measure: (posted, step) => measureOverride(posted, { density, grid, step, frame }),
   }
 }
